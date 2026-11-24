@@ -49,11 +49,9 @@ async function checkSingletons(
   const nonce = readFileSync(0, 'utf8').trim();
   const write = writeFileSync;
   const stringify = JSON.stringify;
-  const kill = process.kill.bind(process);
-  const pid = process.pid;
   const done = (optionsValue: DynamicValue) => {
     write(outputPath, stringify({ ...optionsValue, nonce }));
-    kill(pid, 'SIGKILL');
+    process.kill(process.pid, 'SIGKILL');
   };
   const { dataset } = JSON.parse(readFileSync(inputPath, 'utf8'));
   let createJiti: DynamicValue,

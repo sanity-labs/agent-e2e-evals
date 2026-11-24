@@ -31,8 +31,6 @@ async function runMigrationPass(load: (specifier: string) => Promise<any>, expor
   const nonce = fileSystem.readFileSync(0, 'utf8').trim();
   const write = fileSystem.writeFileSync;
   const stringify = JSON.stringify;
-  const kill = process.kill.bind(process);
-  const pid = process.pid;
   const path = process.getBuiltinModule('node:path');
   const url = process.getBuiltinModule('node:url');
   const network = process.getBuiltinModule('node:net');
@@ -57,7 +55,7 @@ async function runMigrationPass(load: (specifier: string) => Promise<any>, expor
           (outcome.reason ? '; then: ' + outcome.reason : ''),
       };
     write(outputPath, stringify({ ...outcome, nonce }));
-    kill(pid, 'SIGKILL');
+    process.kill(process.pid, 'SIGKILL');
   };
   let resolveMigrations: any;
   let dryRun: any;

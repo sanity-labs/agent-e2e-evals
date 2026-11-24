@@ -196,12 +196,10 @@ async function checkSchema(
   const nonce = readFileSync(0, 'utf8').trim();
   const write = writeFileSync;
   const stringify = JSON.stringify;
-  const kill = process.kill.bind(process);
-  const pid = process.pid;
   const { evaluate, parse } = await load('groq-js');
   const done = (optionsValue: DynamicValue) => {
     write(outputPath, stringify({ ...optionsValue, nonce }));
-    kill(pid, 'SIGKILL');
+    process.kill(process.pid, 'SIGKILL');
   };
   const { corpus, base, rules, controls, shape } = JSON.parse(readFileSync(inputPath, 'utf8'));
   let createJiti: DynamicValue, sanity: DynamicValue, evaluateDocumentInternal: DynamicValue;

@@ -44,11 +44,9 @@ async function loadStudioConfig(
   const nonce = fileSystem.readFileSync(0, 'utf8').trim();
   const write = fileSystem.writeFileSync;
   const stringify = JSON.stringify;
-  const kill = process.kill.bind(process);
-  const pid = process.pid;
   const done = (outcome: Record<string, any>) => {
     write(outputPath, stringify({ ...outcome, nonce }));
-    kill(pid, 'SIGKILL');
+    process.kill(process.pid, 'SIGKILL');
   };
   let createJiti: any;
   try {
