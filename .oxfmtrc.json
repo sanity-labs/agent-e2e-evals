@@ -5,5 +5,5 @@
   "sortImports": {
     "newlinesBetween": false
   },
-  "ignorePatterns": ["evals/*/**", "!evals/*/EVAL.ts", "!evals/*/EVAL.tsx", "published/**", "studio/**"]
+  "ignorePatterns": ["evals/*/**", "!evals/*/EVAL.ts", "!evals/*/EVAL.tsx", "published/**", "studio/**", "app/**"]
 }
