@@ -4,7 +4,7 @@ import { EVALS_RESOURCE } from './src/lib/resources';
 export default defineCliConfig({
   app: defineApplication({
     title: 'Agent E2E Evals',
-    slug: 'agent-e2e-evals',
+    slug: 'agent-e2e-evals-app',
     organizationId: 'oSyH1iET5',
     entry: './src/App.tsx',
   }),
@@ -18,7 +18,7 @@ export default defineCliConfig({
     ],
   },
   deployment: {
+    appId: 'lzt9kkvuw6osllkodgy8t570',
     autoUpdates: true,
-    // Populate appId after the first `pnpm run deploy` creates the Dashboard app.
   },
 });
