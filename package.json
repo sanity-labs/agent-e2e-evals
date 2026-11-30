@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
+    "test": "vitest run scripts experiments",
     "run": "node scripts/run.ts",
     "export-results": "node scripts/export-results.ts",
     "lint": "oxlint",

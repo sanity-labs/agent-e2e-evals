@@ -5,10 +5,17 @@
     "correctness": "error"
   },
   "rules": {
-    "eslint/id-length": ["error", { "min": 2, "exceptions": ["i", "j", "_"], "properties": "never" }]
+    "eslint/id-length": [
+      "error",
+      {
+        "min": 2,
+        "exceptions": ["i", "j", "_"],
+        "properties": "never"
+      }
+    ]
   },
   "env": {
     "builtin": true
   },
-  "ignorePatterns": ["evals/*/**", "!evals/*/EVAL.ts", "!evals/*/EVAL.tsx", "published/**", "studio/**"]
+  "ignorePatterns": ["evals/*/**", "!evals/*/EVAL.ts", "!evals/*/EVAL.tsx", "published/**", "studio/**", "app/**"]
 }

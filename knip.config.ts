@@ -8,8 +8,9 @@ const config: KnipConfig = {
     // Eval test files discovered by agent-eval
     'evals/*/EVAL.ts',
   ],
-  // Make sure eval fixtures aren't considered part of the project
+  // Make sure eval fixtures and the standalone app/ package aren't considered part of the root project
   project: ['experiments/**/*.ts', 'scripts/**/*.ts', 'evals/*/EVAL.ts', '*.ts'],
+  ignore: ['app/**'],
 };
 
 export default config;

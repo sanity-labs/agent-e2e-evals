@@ -1,0 +1,32 @@
+{
+  "name": "agent-e2e-evals-app",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "sanity dev",
+    "build": "sanity build dist --yes",
+    "deploy": "sanity deploy --yes --json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "typegen": "pnpm --dir ../studio run schema:extract && sanity typegen generate"
+  },
+  "dependencies": {
+    "@sanity/icons": "^5.4.0",
+    "@sanity/sdk": "^3.17.0",
+    "@sanity/sdk-react": "^3.17.0",
+    "@sanity/ui": "^4.4.14",
+    "groq": "^6.25.0",
+    "react": "^19.2.5",
+    "react-dom": "^19.2.5",
+    "sanity": "^6.25.0",
+    "styled-components": "^6.3.12"
+  },
+  "devDependencies": {
+    "@types/node": "^24.12.2",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "typescript": "^6.0.3",
+    "vitest": "^2.1.0"
+  }
+}
