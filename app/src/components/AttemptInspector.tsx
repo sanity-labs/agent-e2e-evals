@@ -18,14 +18,16 @@ interface AttemptInspectorProps {
   showStudioLinks?: boolean;
 }
 
-function outcomeBadge(outcome: string): { text: string; tone: 'positive' | 'critical' | 'caution' } {
+function outcomeBadge(
+  outcome: string | null | undefined,
+): { text: string; tone: 'positive' | 'critical' | 'caution' } {
   const normalized = normalizeOutcome(outcome);
   if (normalized === 'pass') return { text: 'PASS', tone: 'positive' };
   if (normalized === 'agent') return { text: 'MODEL FAIL', tone: 'critical' };
   return { text: 'INFRA (EXCLUDED)', tone: 'caution' };
 }
 
-function formatSkillFlag(installed?: boolean, used?: boolean): string {
+function formatSkillFlag(installed?: boolean | null, used?: boolean | null): string {
   if (!installed) {
     return used === true ? 'Skills: off (unexpected read)' : 'Skills: off';
   }
@@ -89,10 +91,10 @@ export function AttemptInspector({
                         {badge.text}
                       </Badge>
                       <Text size={1} weight="semibold">
-                        Attempt #{attempt.attemptNumber}
+                        Attempt #{attempt.attemptNumber ?? '—'}
                       </Text>
                       <Text size={1} muted>
-                        {attempt.experimentName}
+                        {attempt.experimentName ?? '—'}
                       </Text>
                     </Flex>
                     {showStudioLinks && (

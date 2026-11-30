@@ -26,11 +26,13 @@ export function RunHeader({ run, showStudioLinks = true }: RunHeaderProps) {
           <Stack gap={2}>
             <Flex align="center" gap={2} wrap="wrap">
               <Text size={3} weight="bold">
-                {run.suite} — {formatShortDate(run.startedAt)}
+                {run.suite ?? 'eval'} — {formatShortDate(run.startedAt)}
               </Text>
-              <Badge tone="primary" fontSize={1}>
-                {run.trigger}
-              </Badge>
+              {run.trigger && (
+                <Badge tone="primary" fontSize={1}>
+                  {run.trigger}
+                </Badge>
+              )}
               {isPartial && (
                 <Badge tone="caution" fontSize={1}>
                   Partial run ({completedCount}/{plannedCount})
@@ -43,7 +45,7 @@ export function RunHeader({ run, showStudioLinks = true }: RunHeaderProps) {
               )}
             </Flex>
             <Text size={1} muted>
-              Run ID: {run.runId}
+              Run ID: {run.runId ?? run._id}
             </Text>
           </Stack>
 

@@ -1,14 +1,15 @@
-import { useDocumentProjection, type DocumentHandle } from '@sanity/sdk-react';
+import { useDocumentProjection } from '@sanity/sdk-react';
 import { Card, Spinner, Stack, Text } from '@sanity/ui';
 import { Suspense } from 'react';
-import { RUN_DETAIL_PROJECTION, type EvalRunDetail } from '../lib/queries';
+import { RUN_DETAIL_PROJECTION } from '../lib/queries';
 import { ErrorBoundary } from './ErrorBoundary';
+import type { EvalRunHandle } from './EvalsDashboard';
 import { RunDetail } from './RunDetail';
 import { RunHeader } from './RunHeader';
 import { SuiteTrendChart } from './SuiteTrendChart';
 
 interface SelectedRunViewProps {
-  handle: DocumentHandle;
+  handle: EvalRunHandle;
 }
 
 function SectionLoading({ label }: { label: string }) {
@@ -25,7 +26,7 @@ function SectionLoading({ label }: { label: string }) {
 }
 
 export function SelectedRunView({ handle }: SelectedRunViewProps) {
-  const { data: run } = useDocumentProjection<EvalRunDetail>({
+  const { data: run } = useDocumentProjection({
     ...handle,
     projection: RUN_DETAIL_PROJECTION,
   });
@@ -50,11 +51,13 @@ export function SelectedRunView({ handle }: SelectedRunViewProps) {
         </Suspense>
       </ErrorBoundary>
 
-      <ErrorBoundary key={run.suite} label="Unable to load suite trend">
-        <Suspense fallback={<SectionLoading label="Loading suite trend..." />}>
-          <SuiteTrendChart suite={run.suite} currentRunId={run._id} />
-        </Suspense>
-      </ErrorBoundary>
+      {run.suite && (
+        <ErrorBoundary key={run.suite} label="Unable to load suite trend">
+          <Suspense fallback={<SectionLoading label="Loading suite trend..." />}>
+            <SuiteTrendChart suite={run.suite} currentRunId={run._id} />
+          </Suspense>
+        </ErrorBoundary>
+      )}
     </Stack>
   );
 }

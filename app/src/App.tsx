@@ -5,14 +5,13 @@ import { buildTheme } from '@sanity/ui/theme';
 import { ToastProvider } from '@sanity/ui/toast';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { EvalsDashboard } from './components/EvalsDashboard';
-import { SANITY_DATASET, SANITY_PROJECT_ID } from './lib/queries';
+import { EVALS_RESOURCE } from './lib/queries';
 
 const theme = buildTheme();
 
 const SANITY_CONFIG: SanityConfig[] = [
   {
-    projectId: SANITY_PROJECT_ID,
-    dataset: SANITY_DATASET,
+    ...EVALS_RESOURCE,
     perspective: 'published',
   },
 ];

@@ -2,9 +2,12 @@ import { type DocumentHandle } from '@sanity/sdk-react';
 import { useWindowTitle } from '@sanity/sdk-react/dashboard';
 import { Box, Card, Container, Flex, Spinner, Stack, Text } from '@sanity/ui';
 import { Suspense, useCallback, useState } from 'react';
+import type { SANITY_DATASET, SANITY_PROJECT_ID } from '../lib/queries';
 import { ErrorBoundary } from './ErrorBoundary';
 import { RunList } from './RunList';
 import { SelectedRunView } from './SelectedRunView';
+
+export type EvalRunHandle = DocumentHandle<'evalRun', typeof SANITY_DATASET, typeof SANITY_PROJECT_ID>;
 
 function WindowTitleSync() {
   useWindowTitle('Agent E2E Evals');
@@ -12,9 +15,9 @@ function WindowTitleSync() {
 }
 
 export function EvalsDashboard() {
-  const [selectedHandle, setSelectedHandle] = useState<DocumentHandle | null>(null);
+  const [selectedHandle, setSelectedHandle] = useState<EvalRunHandle | null>(null);
 
-  const handleSelect = useCallback((handle: DocumentHandle) => {
+  const handleSelect = useCallback((handle: EvalRunHandle) => {
     setSelectedHandle(handle);
   }, []);
 

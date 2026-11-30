@@ -29,6 +29,7 @@ function makeAttempt(overrides: Partial<EvalAttemptRecord> = {}): EvalAttemptRec
     agentCliVersion: 'claude-code@2.1.0',
     verifier: 'separate',
     skillsInstalled: false,
+    skillUsed: null,
     durationSeconds: 42,
     totalTokens: 12000,
     estimatedCostUsd: 0.08,
@@ -130,11 +131,11 @@ describe('summarizeLanes', () => {
     expect(formatWilsonRange(lanes[0]!.wilson95)).toBe('—');
   });
 
-  it('tracks skillUsed tri-state without folding undefined into false', () => {
+  it('tracks skillUsed tri-state without folding null into false', () => {
     const lanes = summarizeLanes([
       makeAttempt({ _id: 'a1', skillsInstalled: true, skillUsed: true }),
       makeAttempt({ _id: 'a2', skillsInstalled: true, skillUsed: false }),
-      makeAttempt({ _id: 'a3', skillsInstalled: true, skillUsed: undefined }),
+      makeAttempt({ _id: 'a3', skillsInstalled: true, skillUsed: null }),
     ]);
 
     expect(lanes[0]!.skillsInstalledCount).toBe(3);
@@ -144,7 +145,7 @@ describe('summarizeLanes', () => {
     expect(formatSkillUsage(lanes[0]!)).toBe('1/2 observed (+1 unreported)');
 
     const allUnreported = summarizeLanes([
-      makeAttempt({ _id: 'b1', skillsInstalled: true, skillUsed: undefined }),
+      makeAttempt({ _id: 'b1', skillsInstalled: true, skillUsed: null }),
     ]);
     expect(formatSkillUsage(allUnreported[0]!)).toBe('— (1 unreported)');
   });
@@ -212,7 +213,13 @@ describe('summarizeLanes', () => {
 
 describe('buildMatrix & filtering', () => {
   it('aggregates multi-attempt cells and filters failures vs infra separately', () => {
-    const taskB = { _id: 'task-cta', taskId: 'cta-validation', title: 'CTA validation', category: 'schema' };
+    const taskB: NonNullable<EvalAttemptRecord['task']> = {
+      _id: 'task-cta',
+      taskId: 'cta-validation',
+      title: 'CTA validation',
+      category: 'schema',
+      sourceUrl: null,
+    };
     const attempts: EvalAttemptRecord[] = [
       makeAttempt({ _id: 'a1', attemptNumber: 2, outcome: 'pass' }),
       makeAttempt({ _id: 'a2', attemptNumber: 1, outcome: 'agent' }),
@@ -296,6 +303,7 @@ describe('buildTrendSeries', () => {
             modelName: 'Sonnet 5.5',
             harnessId: 'openrouter/claude-code',
             harnessName: 'Claude Code',
+            skillsInstalled: false,
           },
           {
             outcome: 'infra',
@@ -303,6 +311,7 @@ describe('buildTrendSeries', () => {
             modelName: 'GPT 6.1 Terra',
             harnessId: 'openrouter/codex',
             harnessName: 'Codex',
+            skillsInstalled: false,
           },
         ],
       },
@@ -319,6 +328,7 @@ describe('buildTrendSeries', () => {
             modelName: 'Sonnet 5.5',
             harnessId: 'openrouter/claude-code',
             harnessName: 'Claude Code',
+            skillsInstalled: false,
           },
           {
             outcome: 'pass',
@@ -326,6 +336,7 @@ describe('buildTrendSeries', () => {
             modelName: 'GPT 6.1 Terra',
             harnessId: 'openrouter/codex',
             harnessName: 'Codex',
+            skillsInstalled: false,
           },
         ],
       },
@@ -346,6 +357,8 @@ describe('buildTrendSeries', () => {
         _id: 'run-1',
         runId: '2026-11-30',
         startedAt: '2026-11-30T06:00:00Z',
+        openRouterUsageDeltaUsd: null,
+        infraFailCount: 0,
         attempts: [
           {
             outcome: 'agent',

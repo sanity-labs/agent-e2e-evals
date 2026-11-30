@@ -107,7 +107,7 @@ export interface SuiteTrendData {
   series: TrendLaneSeries[];
 }
 
-export function normalizeOutcome(outcome: string): AttemptOutcome {
+export function normalizeOutcome(outcome: string | null | undefined): AttemptOutcome {
   if (outcome === 'pass' || outcome === 'agent' || outcome === 'infra') {
     return outcome;
   }
@@ -153,7 +153,7 @@ export function wilsonInterval(successes: number, trials: number): ConfidenceInt
 }
 
 export function makeLaneKey(modelId: string, harnessId: string, skillsInstalled = false): string {
-  return `${modelId}::${harnessId}::${skillsInstalled ? "skills" : "noskills"}`;
+  return `${modelId}::${harnessId}::${skillsInstalled ? 'skills' : 'noskills'}`;
 }
 
 export function makeCellKey(taskKey: string, laneKey: string): string {
@@ -338,7 +338,7 @@ export function buildMatrix(attempts: EvalAttemptRecord[]): EvalMatrix {
   }
 
   for (const cell of Object.values(cells)) {
-    cell.attempts.sort((a, b) => a.attemptNumber - b.attemptNumber);
+    cell.attempts.sort((a, b) => (a.attemptNumber ?? 0) - (b.attemptNumber ?? 0));
   }
 
   const tasks = Array.from(tasksMap.values()).sort(
@@ -383,7 +383,7 @@ export function checkRunCountConsistency(
   const gradedCount = passCount + agentFailCount;
   const completedCount = attempts.length;
 
-  const comparisons: Array<[CountMismatch['field'], number | undefined, number]> = [
+  const comparisons: Array<[CountMismatch['field'], number | null | undefined, number]> = [
     ['completedCount', run.completedCount, completedCount],
     ['passCount', run.passCount, passCount],
     ['agentFailCount', run.agentFailCount, agentFailCount],
@@ -470,8 +470,8 @@ export function buildTrendSeries(descRuns: TrendRunRecord[]): SuiteTrendData {
 
   const runs = chronological.map((run) => ({
     runDocId: run._id,
-    runId: run.runId,
-    startedAt: run.startedAt,
+    runId: run.runId ?? run._id,
+    startedAt: run.startedAt ?? '',
     label: formatShortDate(run.startedAt),
     spendUsd: typeof run.openRouterUsageDeltaUsd === 'number' ? run.openRouterUsageDeltaUsd : null,
     infraFailCount: typeof run.infraFailCount === 'number' ? run.infraFailCount : 0,
@@ -506,8 +506,8 @@ export function buildTrendSeries(descRuns: TrendRunRecord[]): SuiteTrendData {
         const gradedCount = passCount + agentFailCount;
         return {
           runDocId: run._id,
-          runId: run.runId,
-          startedAt: run.startedAt,
+          runId: run.runId ?? run._id,
+          startedAt: run.startedAt ?? '',
           label: formatShortDate(run.startedAt),
           passCount,
           gradedCount,

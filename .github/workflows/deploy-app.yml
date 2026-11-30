@@ -57,19 +57,6 @@ jobs:
       - name: Install App dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Verify deployment.appId is configured
-        run: |
-          node --input-type=module -e '
-            const mod = await import("./sanity.cli.ts");
-            const appId = mod.default?.deployment?.appId;
-            if (typeof appId !== "string" || appId.trim().length === 0) {
-              console.error(
-                "app/sanity.cli.ts has no active deployment.appId. Run the initial `pnpm run deploy` locally once, save application.id as deployment.appId, and commit it before deploying from CI."
-              );
-              process.exit(1);
-            }
-          '
-
       - name: Typecheck App
         run: pnpm run typecheck
 

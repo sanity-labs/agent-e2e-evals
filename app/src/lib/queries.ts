@@ -1,96 +1,20 @@
-export const SANITY_PROJECT_ID = 'f32zcp0u';
-export const SANITY_DATASET = 'production';
+import { defineProjection } from '@sanity/sdk-react';
+import { defineQuery } from 'groq';
+import type {
+  RUN_ATTEMPTS_QUERY_RESULT,
+  RUN_DETAIL_PROJECTION_RESULT,
+  RUN_LIST_ITEM_PROJECTION_RESULT,
+  SUITE_TREND_QUERY_RESULT,
+} from '../sanity.types';
+export { EVALS_RESOURCE, SANITY_DATASET, SANITY_PROJECT_ID } from './resources';
+
 export const REPO_URL = 'https://github.com/sanity-labs/agent-e2e-evals';
 
 export type AttemptOutcome = 'pass' | 'agent' | 'infra';
 
-export interface RunListItemProjection {
-  _id: string;
-  runId?: string;
-  suite?: string;
-  startedAt?: string;
-  passCount?: number;
-  gradedCount?: number;
-  infraFailCount?: number;
-  completedCount?: number;
-  plannedCount?: number;
-  openRouterUsageDeltaUsd?: number;
-}
-
-export interface EvalRunDetail {
-  _id: string;
-  runId: string;
-  suite: string;
-  trigger: 'schedule' | 'manual' | string;
-  startedAt: string;
-  endedAt?: string;
-  gitCommit?: string;
-  agentEvalVersion?: string;
-  skillsRef?: string;
-  runsPerTask?: number;
-  workflowRunUrl?: string;
-  openRouterUsageDeltaUsd?: number;
-  plannedCount?: number;
-  completedCount?: number;
-  passCount?: number;
-  agentFailCount?: number;
-  infraFailCount?: number;
-  gradedCount?: number;
-  notes?: string;
-}
-
-export interface EvalAttemptRecord {
-  _id: string;
-  experimentName: string;
-  attemptNumber: number;
-  outcome: AttemptOutcome | string;
-  outcomeReason: string;
-  agentCliVersion?: string;
-  verifier?: string;
-  skillsInstalled?: boolean;
-  skillUsed?: boolean;
-  durationSeconds?: number;
-  totalTokens?: number;
-  estimatedCostUsd?: number;
-  task: {
-    _id: string;
-    taskId?: string;
-    title?: string;
-    category?: string;
-    sourceUrl?: string;
-  } | null;
-  model: {
-    _id: string;
-    modelId?: string;
-    displayName?: string;
-    provider?: string;
-  } | null;
-  harness: {
-    _id: string;
-    harnessId?: string;
-    displayName?: string;
-  } | null;
-}
-
-export interface TrendAttemptRecord {
-  outcome: AttemptOutcome | string;
-  modelId?: string | null;
-  modelName?: string | null;
-  harnessId?: string | null;
-  harnessName?: string | null;
-  skillsInstalled?: boolean | null;
-}
-
-export interface TrendRunRecord {
-  _id: string;
-  runId: string;
-  startedAt: string;
-  openRouterUsageDeltaUsd?: number;
-  infraFailCount?: number;
-  attempts: TrendAttemptRecord[];
-}
-
-export const RUN_LIST_ITEM_PROJECTION = `{
+export const RUN_LIST_ITEM_PROJECTION = defineProjection(
+  'evalRun',
+  `{
   _id,
   runId,
   suite,
@@ -101,9 +25,12 @@ export const RUN_LIST_ITEM_PROJECTION = `{
   completedCount,
   plannedCount,
   openRouterUsageDeltaUsd
-}`;
+}`,
+);
 
-export const RUN_DETAIL_PROJECTION = `{
+export const RUN_DETAIL_PROJECTION = defineProjection(
+  'evalRun',
+  `{
   _id,
   runId,
   suite,
@@ -123,9 +50,11 @@ export const RUN_DETAIL_PROJECTION = `{
   infraFailCount,
   gradedCount,
   notes
-}`;
+}`,
+);
 
-export const RUN_ATTEMPTS_QUERY = `*[_type == "evalAttempt" && run._ref == $runId] | order(task->taskId asc, model->displayName asc, attemptNumber asc) {
+export const RUN_ATTEMPTS_QUERY = defineQuery(
+  `*[_type == "evalAttempt" && run._ref == $runId] | order(task->taskId asc, model->displayName asc, attemptNumber asc) {
   _id,
   experimentName,
   attemptNumber,
@@ -156,9 +85,11 @@ export const RUN_ATTEMPTS_QUERY = `*[_type == "evalAttempt" && run._ref == $runI
     harnessId,
     displayName
   }
-}`;
+}`,
+);
 
-export const SUITE_TREND_QUERY = `*[_type == "evalRun" && suite == $suite] | order(startedAt desc)[0...12] {
+export const SUITE_TREND_QUERY = defineQuery(
+  `*[_type == "evalRun" && suite == $suite] | order(startedAt desc)[0...12] {
   _id,
   runId,
   startedAt,
@@ -172,4 +103,11 @@ export const SUITE_TREND_QUERY = `*[_type == "evalRun" && suite == $suite] | ord
     "harnessName": harness->displayName,
     skillsInstalled
   }
-}`;
+}`,
+);
+
+export type RunListItemProjection = RUN_LIST_ITEM_PROJECTION_RESULT;
+export type EvalRunDetail = RUN_DETAIL_PROJECTION_RESULT;
+export type EvalAttemptRecord = RUN_ATTEMPTS_QUERY_RESULT[number];
+export type TrendRunRecord = SUITE_TREND_QUERY_RESULT[number];
+export type TrendAttemptRecord = TrendRunRecord['attempts'][number];

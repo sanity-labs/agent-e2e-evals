@@ -1,24 +1,18 @@
-import {
-  useDocumentProjection,
-  useDocuments,
-  type DocumentHandle,
-} from '@sanity/sdk-react';
+import { useDocumentProjection, useDocuments } from '@sanity/sdk-react';
 import { Badge, Button, Card, Flex, Stack, Text } from '@sanity/ui';
 import { Suspense, useEffect } from 'react';
-import {
-  RUN_LIST_ITEM_PROJECTION,
-  type RunListItemProjection,
-} from '../lib/queries';
+import { EVALS_RESOURCE, RUN_LIST_ITEM_PROJECTION } from '../lib/queries';
 import { formatPercent, formatShortDate } from '../lib/stats';
+import type { EvalRunHandle } from './EvalsDashboard';
 
 interface RunListItemProps {
-  handle: DocumentHandle;
+  handle: EvalRunHandle;
   selected: boolean;
-  onSelect: (handle: DocumentHandle) => void;
+  onSelect: (handle: EvalRunHandle) => void;
 }
 
 function RunListItemInner({ handle, selected, onSelect }: RunListItemProps) {
-  const { data } = useDocumentProjection<RunListItemProjection>({
+  const { data } = useDocumentProjection({
     ...handle,
     projection: RUN_LIST_ITEM_PROJECTION,
   });
@@ -81,12 +75,13 @@ function RunListItemInner({ handle, selected, onSelect }: RunListItemProps) {
 }
 
 interface RunListProps {
-  selectedHandle: DocumentHandle | null;
-  onSelect: (handle: DocumentHandle) => void;
+  selectedHandle: EvalRunHandle | null;
+  onSelect: (handle: EvalRunHandle) => void;
 }
 
 export function RunList({ selectedHandle, onSelect }: RunListProps) {
   const { data: handles, hasMore, loadMore, isPending } = useDocuments({
+    ...EVALS_RESOURCE,
     documentType: 'evalRun',
     batchSize: 25,
     orderings: [{ field: 'startedAt', direction: 'desc' }],

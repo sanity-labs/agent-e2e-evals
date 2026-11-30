@@ -1,9 +1,24 @@
 import { useQuery } from '@sanity/sdk-react';
 import { Badge, Box, Card, Flex, Stack, Text } from '@sanity/ui';
-import { SUITE_TREND_QUERY, type TrendRunRecord } from '../lib/queries';
+import { EVALS_RESOURCE, SUITE_TREND_QUERY } from '../lib/queries';
 import { buildTrendSeries, type SuiteTrendData } from '../lib/stats';
 
-const LANE_COLORS = ['#2276fc', '#2a9d8f', '#e76f51', '#9b5de5', '#f4a261', '#264653'];
+const PRIMARY_LANE_COLOR = '#2276fc';
+const LANE_COLORS = [
+  PRIMARY_LANE_COLOR,
+  '#2a9d8f',
+  '#e76f51',
+  '#9b5de5',
+  '#f4a261',
+  '#264653',
+] as const;
+const GRID_STROKE_COLOR = '#d5d9e0';
+const AXIS_TEXT_COLOR = '#667085';
+const ACTIVE_LABEL_COLOR = '#101828';
+
+function laneColor(index: number): string {
+  return LANE_COLORS[index % LANE_COLORS.length] ?? PRIMARY_LANE_COLOR;
+}
 
 interface SuiteTrendChartViewProps {
   suite: string;
@@ -54,7 +69,7 @@ export function SuiteTrendChartView({ suite, currentRunId, trend }: SuiteTrendCh
 
           <Flex gap={2} wrap="wrap">
             {series.map((lane, index) => {
-              const color = LANE_COLORS[index % LANE_COLORS.length] ?? '#2276fc';
+              const color = laneColor(index);
               return (
                 <Flex key={lane.laneKey} align="center" gap={1}>
                   <span
@@ -91,7 +106,7 @@ export function SuiteTrendChartView({ suite, currentRunId, trend }: SuiteTrendCh
                     y1={y}
                     x2={width - padRight}
                     y2={y}
-                    stroke="#d5d9e0"
+                    stroke={GRID_STROKE_COLOR}
                     strokeDasharray={tick === 0 ? undefined : '3 3'}
                     strokeWidth={1}
                   />
@@ -100,7 +115,7 @@ export function SuiteTrendChartView({ suite, currentRunId, trend }: SuiteTrendCh
                     y={y + 4}
                     textAnchor="end"
                     fontSize={10}
-                    fill="#667085"
+                    fill={AXIS_TEXT_COLOR}
                   >
                     {Math.round(tick * 100)}%
                   </text>
@@ -119,7 +134,7 @@ export function SuiteTrendChartView({ suite, currentRunId, trend }: SuiteTrendCh
                       y1={padTop}
                       x2={x}
                       y2={padTop + plotH}
-                      stroke="#2276fc"
+                      stroke={PRIMARY_LANE_COLOR}
                       strokeOpacity={0.25}
                       strokeWidth={6}
                     />
@@ -130,7 +145,7 @@ export function SuiteTrendChartView({ suite, currentRunId, trend }: SuiteTrendCh
                     textAnchor="middle"
                     fontSize={10}
                     fontWeight={isCurrent ? 700 : 400}
-                    fill={isCurrent ? '#101828' : '#667085'}
+                    fill={isCurrent ? ACTIVE_LABEL_COLOR : AXIS_TEXT_COLOR}
                   >
                     {run.label}
                   </text>
@@ -139,7 +154,7 @@ export function SuiteTrendChartView({ suite, currentRunId, trend }: SuiteTrendCh
                     y={height - 6}
                     textAnchor="middle"
                     fontSize={9}
-                    fill="#667085"
+                    fill={AXIS_TEXT_COLOR}
                   >
                     {run.spendUsd !== null ? `$${run.spendUsd.toFixed(2)}` : '—'}
                     {run.infraFailCount > 0 ? ` · ${run.infraFailCount}i` : ''}
@@ -149,7 +164,7 @@ export function SuiteTrendChartView({ suite, currentRunId, trend }: SuiteTrendCh
             })}
 
             {series.map((lane, laneIdx) => {
-              const color = LANE_COLORS[laneIdx % LANE_COLORS.length] ?? '#2276fc';
+              const color = laneColor(laneIdx);
               const segments: string[] = [];
               let currentPath = '';
 
@@ -221,7 +236,8 @@ interface SuiteTrendChartProps {
 }
 
 export function SuiteTrendChart({ suite, currentRunId }: SuiteTrendChartProps) {
-  const { data } = useQuery<TrendRunRecord[]>({
+  const { data } = useQuery({
+    ...EVALS_RESOURCE,
     query: SUITE_TREND_QUERY,
     params: { suite },
   });

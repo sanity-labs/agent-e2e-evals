@@ -2,7 +2,7 @@ import { LaunchIcon } from '@sanity/icons/Launch';
 import { useNavigateToStudioDocument } from '@sanity/sdk-react/dashboard';
 import { Button } from '@sanity/ui';
 import { Suspense } from 'react';
-import { SANITY_DATASET, SANITY_PROJECT_ID } from '../lib/queries';
+import { EVALS_RESOURCE } from '../lib/queries';
 import { ErrorBoundary } from './ErrorBoundary';
 
 interface OpenInStudioButtonProps {
@@ -19,10 +19,9 @@ function OpenInStudioButtonInner({
   fontSize = 1,
 }: OpenInStudioButtonProps) {
   const { navigateToStudioDocument } = useNavigateToStudioDocument({
+    ...EVALS_RESOURCE,
     documentId,
     documentType,
-    projectId: SANITY_PROJECT_ID,
-    dataset: SANITY_DATASET,
   });
 
   return (

@@ -1,7 +1,7 @@
 import { useQuery } from '@sanity/sdk-react';
 import { Card, Stack, Text } from '@sanity/ui';
 import { useEffect, useState } from 'react';
-import { RUN_ATTEMPTS_QUERY, type EvalAttemptRecord, type EvalRunDetail } from '../lib/queries';
+import { EVALS_RESOURCE, RUN_ATTEMPTS_QUERY, type EvalRunDetail } from '../lib/queries';
 import {
   buildMatrix,
   checkRunCountConsistency,
@@ -16,7 +16,8 @@ interface RunDetailProps {
 }
 
 export function RunDetail({ run }: RunDetailProps) {
-  const { data } = useQuery<EvalAttemptRecord[]>({
+  const { data } = useQuery({
+    ...EVALS_RESOURCE,
     query: RUN_ATTEMPTS_QUERY,
     params: { runId: run._id },
   });

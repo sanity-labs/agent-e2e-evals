@@ -20,6 +20,9 @@ importers:
       '@sanity/ui':
         specifier: ^4.4.14
         version: 4.4.14(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(styled-components@6.7.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1))
+      groq:
+        specifier: ^6.25.0
+        version: 6.25.0
       react:
         specifier: ^19.2.5
         version: 19.3.1

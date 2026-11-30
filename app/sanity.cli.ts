@@ -1,4 +1,5 @@
 import { defineApplication, defineCliConfig } from 'sanity/cli';
+import { EVALS_RESOURCE } from './src/lib/resources';
 
 export default defineCliConfig({
   app: defineApplication({
@@ -7,8 +8,17 @@ export default defineCliConfig({
     organizationId: 'oSyH1iET5',
     entry: './src/App.tsx',
   }),
+  typegen: {
+    resources: [
+      {
+        ...EVALS_RESOURCE,
+        schema: '../studio/.sanity/schema.json',
+        generates: './src/sanity.types.ts',
+      },
+    ],
+  },
   deployment: {
-    autoUpdates: false,
+    autoUpdates: true,
     // Populate appId after the first `pnpm run deploy` creates the Dashboard app.
   },
 });
