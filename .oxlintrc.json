@@ -10,5 +10,5 @@
   "env": {
     "builtin": true
   },
-  "ignorePatterns": ["evals/*/**", "!evals/*/EVAL.ts", "!evals/*/EVAL.tsx", "published/**"]
+  "ignorePatterns": ["evals/*/**", "!evals/*/EVAL.ts", "!evals/*/EVAL.tsx", "published/**", "studio/**"]
 }
