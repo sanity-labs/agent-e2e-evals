@@ -6,6 +6,6 @@ export default defineCliConfig({
     dataset: 'production',
   },
   deployment: {
-    autoUpdates: false,
+    autoUpdates: true,
   },
 });
