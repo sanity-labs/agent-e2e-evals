@@ -38,7 +38,7 @@ interface Label {
  * structural diagnostics only; the starter build and the blueprints runtime observations are diagnostics a
  * reviewer reads.
  */
-const LABEL_ONLY_EVALS = new Set([
+export const LABEL_ONLY_EVALS = new Set([
   'sanity-presentation',
   'sanity-live-content',
   'sanity-nextjs-starter',
@@ -49,7 +49,7 @@ const readJson = <Value>(filePath: string): Value | undefined =>
   existsSync(filePath) ? (JSON.parse(readFileSync(filePath, 'utf8')) as Value) : undefined;
 
 /** The CLI's own total, else input + output when both are reported; null when neither is known. */
-function totalTokens(usage?: { totalTokens?: number; inputTokens?: number; outputTokens?: number }) {
+export function totalTokens(usage?: { totalTokens?: number; inputTokens?: number; outputTokens?: number }) {
   if (usage?.totalTokens !== undefined) return usage.totalTokens;
   if (usage?.inputTokens !== undefined && usage.outputTokens !== undefined)
     return usage.inputTokens + usage.outputTokens;
@@ -77,7 +77,7 @@ const SKILL_READ = /\.agents\/skills\/|skills\/[a-z0-9-]+\/(SKILL\.md|references
  * Null when there is no transcript, and skill use is null for transcripts that are not OpenCode's (Claude Code,
  * Codex): this reader can't see their tool calls, so it must not report "not used".
  */
-function readTranscript(runDir: string) {
+export function readTranscript(runDir: string) {
   const path = join(runDir, 'transcript-raw.jsonl');
   if (!existsSync(path)) return { tokens: null, skillUsed: null };
   let tokens: number | null = null;
@@ -119,7 +119,7 @@ function countFiles(directory: string): number {
  * Older manifests stored absolute paths on the machine that ran them; for those, keep the part
  * after the batch's own runId folder.
  */
-function attemptDir(batchDir: string, runId: string, outputDir: string) {
+export function attemptDir(batchDir: string, runId: string, outputDir: string) {
   if (!isAbsolute(outputDir)) return resolve(batchDir, outputDir);
   const runIdIndex = outputDir.indexOf(`/${runId}/`);
   return runIdIndex === -1 ? outputDir : resolve(batchDir, outputDir.slice(runIdIndex + runId.length + 2));
@@ -130,7 +130,7 @@ export function vitestPassed(output: string): boolean {
   const line = stripVTControlCharacters(output).match(/^\s*Tests\s+(.*)$/m)?.[1] ?? '';
   return /\b\d+ passed\b/.test(line) && !/\b\d+ failed\b/.test(line);
 }
-const GRADER_UNKNOWN = /^\s*(→|AssertionError:)\s*UNKNOWN \(/m;
+export const GRADER_UNKNOWN = /^\s*(→|AssertionError:)\s*UNKNOWN \(/m;
 
 export function gradeAttempt(attempt: Attempt, label?: Label, batchDir = '.', runId = '') {
   const runDir = attempt.outputDir

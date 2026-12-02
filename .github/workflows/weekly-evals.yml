@@ -1,0 +1,335 @@
+name: Weekly Evals
+
+on:
+  schedule:
+    # Monday 06:00 UTC
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Validate and prepare bundle without mutating Sanity (and skip alerting)'
+        type: boolean
+        default: false
+      suite:
+        description: 'Task suite to run (weekly-v1 = full 8 tasks x 4 lanes; smoke = 1 task x 1 lane)'
+        type: choice
+        default: weekly-v1
+        options:
+          - weekly-v1
+          - smoke
+
+concurrency:
+  group: weekly-evals
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  versions:
+    name: Read tool versions
+    runs-on: ubuntu-latest
+    outputs:
+      node: ${{ steps.read.outputs.node }}
+      pnpm: ${{ steps.read.outputs.pnpm }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - uses: jdx/mise-action@1648a7812b9aeae629881980618f079932869151 # v4.0.1
+
+      - id: read
+        run: |
+          echo "node=$(mise tool node --requested)" >> "$GITHUB_OUTPUT"
+          echo "pnpm=$(mise tool pnpm --requested)" >> "$GITHUB_OUTPUT"
+
+  run:
+    name: Run weekly eval suite
+    needs: versions
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    outputs:
+      run_id: ${{ steps.evals.outputs.run_id }}
+      suite: ${{ steps.evals.outputs.suite }}
+      bundle_ready: ${{ steps.prepare.outputs.bundle_ready }}
+      failure_reason: ${{ steps.prepare.outputs.failure_reason }}
+      observed_spend: ${{ steps.evals.outputs.observed_spend }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - uses: pnpm/action-setup@8912a9102ac27614460f54aedde9e1e7f9aec20d # v6.0.5
+        with:
+          version: ${{ needs.versions.outputs.pnpm }}
+
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: ${{ needs.versions.outputs.node }}
+          cache: pnpm
+
+      - name: Free runner disk space for Docker sandboxes
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Stage OpenRouter eval key file
+        id: keyfile
+        env:
+          OPENROUTER_EVALS_KEY: ${{ secrets.OPENROUTER_EVALS_KEY }}
+        run: |
+          if [ -z "$OPENROUTER_EVALS_KEY" ]; then
+            echo "OPENROUTER_EVALS_KEY secret is not configured" >&2
+            exit 1
+          fi
+          key_file=$(mktemp "${RUNNER_TEMP}/openrouter-evals-key.XXXXXX")
+          chmod 600 "$key_file"
+          printf '%s' "$OPENROUTER_EVALS_KEY" > "$key_file"
+          echo "path=$key_file" >> "$GITHUB_OUTPUT"
+
+      - name: Run eval batch
+        id: evals
+        continue-on-error: true
+        env:
+          SUITE_INPUT: ${{ inputs.suite || 'weekly-v1' }}
+          KEY_FILE: ${{ steps.keyfile.outputs.path }}
+        run: |
+          set -euo pipefail
+          suite="$SUITE_INPUT"
+          echo "suite=$suite" >> "$GITHUB_OUTPUT"
+          if [ "$suite" = "smoke" ]; then
+            eval_list="sanity-groq-cursor"
+            exps="experiments/claude-haiku-5.5-claude-code.ts"
+            cap="2"
+            attempt_stop="1"
+          else
+            eval_list="sanity-schema,sanity-singletons,sanity-portable-text,sanity-draft-preview,sanity-webhook,sanity-astro,sanity-appsdk-read,sanity-groq-cursor"
+            exps="experiments/claude-haiku-5.5-claude-code.ts experiments/claude-sonnet-5.5-claude-code.ts experiments/gpt-6.1-terra-codex.ts experiments/gemini-4-hydrogen.ts"
+            cap="15"
+            attempt_stop="4"
+          fi
+          rc=0
+          # shellcheck disable=SC2086
+          node scripts/run.ts \
+            --evals "$eval_list" \
+            --runs 1 \
+            --concurrency 1 \
+            --cap "$cap" \
+            --attempt-stop "$attempt_stop" \
+            --key-file "$KEY_FILE" \
+            $exps 2>&1 | tee "${RUNNER_TEMP}/run.log" || rc=$?
+          results_dir=$(sed -n 's/^Results in //p' "${RUNNER_TEMP}/run.log" | tail -n 1 || true)
+          if [ -n "$results_dir" ]; then
+            run_id=$(basename "$results_dir")
+          else
+            run_id=$(ls -1t results 2>/dev/null | head -n 1 || true)
+          fi
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+          if [ -n "$run_id" ] && [ -f "results/$run_id/manifest.json" ]; then
+            spend=$(node -e '
+              const m = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+              if (typeof m.openRouterUsageAtStart === "number" && typeof m.openRouterUsageAtEnd === "number") {
+                console.log("$" + (m.openRouterUsageAtEnd - m.openRouterUsageAtStart).toFixed(4));
+              } else {
+                console.log("unknown");
+              }
+            ' "results/$run_id/manifest.json")
+            echo "observed_spend=$spend" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$rc"
+
+      - name: Remove temporary OpenRouter key file
+        if: always()
+        env:
+          KEY_FILE: ${{ steps.keyfile.outputs.path }}
+        run: |
+          if [ -n "$KEY_FILE" ] && [ -f "$KEY_FILE" ]; then
+            rm -f "$KEY_FILE"
+          fi
+
+      - name: Export summary report and sanitized diagnostics
+        id: diagnostics
+        if: always() && steps.evals.outputs.run_id != ''
+        env:
+          RUN_ID: ${{ steps.evals.outputs.run_id }}
+        run: |
+          set -euo pipefail
+          if [ -f "results/$RUN_ID/manifest.json" ]; then
+            node scripts/export-results.ts "results/$RUN_ID" || true
+            node scripts/publish-sanity.ts diagnostics \
+              --run-dir "results/$RUN_ID" \
+              --out-dir "${RUNNER_TEMP}/run-diagnostics"
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Prepare and validate publish bundle
+        id: prepare
+        if: always() && steps.evals.outputs.run_id != ''
+        continue-on-error: true
+        env:
+          RUN_ID: ${{ steps.evals.outputs.run_id }}
+          SUITE: ${{ steps.evals.outputs.suite }}
+          EVENT_NAME: ${{ github.event_name }}
+          WORKFLOW_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          trigger="manual"
+          if [ "$EVENT_NAME" = "schedule" ]; then
+            trigger="schedule"
+          fi
+          if node scripts/publish-sanity.ts prepare \
+            --run-dir "results/$RUN_ID" \
+            --out "${RUNNER_TEMP}/publish-bundle.json" \
+            --suite "$SUITE" \
+            --trigger "$trigger" \
+            --workflow-url "$WORKFLOW_URL" 2> "${RUNNER_TEMP}/prepare-error.txt"; then
+            if [ "$DRY_RUN" = "true" ]; then
+              node scripts/publish-sanity.ts publish \
+                --bundle "${RUNNER_TEMP}/publish-bundle.json" \
+                --project-id f32zcp0u \
+                --dataset production \
+                --dry-run
+            fi
+            echo "bundle_ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "bundle_ready=false" >> "$GITHUB_OUTPUT"
+            cat "${RUNNER_TEMP}/prepare-error.txt" >&2
+            reason=$(head -n 20 "${RUNNER_TEMP}/prepare-error.txt" | tr '\r\n' '  ' | cut -c1-400)
+            echo "failure_reason=$reason" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+
+      - name: Upload validated publish bundle
+        if: steps.prepare.outputs.bundle_ready == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: publish-bundle
+          path: ${{ runner.temp }}/publish-bundle.json
+          retention-days: 7
+
+      - name: Upload sanitized run diagnostics (manifest, report, and eval outputs only)
+        if: always() && steps.diagnostics.outputs.ready == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: run-diagnostics
+          path: ${{ runner.temp }}/run-diagnostics
+          retention-days: 14
+
+      - name: Fail job if evals or bundle validation failed
+        if: steps.evals.outcome != 'success' || steps.prepare.outputs.bundle_ready != 'true'
+        run: |
+          echo "Weekly eval run did not produce a publishable bundle." >&2
+          exit 1
+
+  publish:
+    name: Publish results to Sanity
+    needs: [versions, run]
+    if: needs.run.result == 'success' && needs.run.outputs.bundle_ready == 'true' && inputs.dry_run != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - uses: pnpm/action-setup@8912a9102ac27614460f54aedde9e1e7f9aec20d # v6.0.5
+        with:
+          version: ${{ needs.versions.outputs.pnpm }}
+
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: ${{ needs.versions.outputs.node }}
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Download validated publish bundle
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: publish-bundle
+          path: ${{ runner.temp }}
+
+      - name: Publish bundle to Sanity
+        env:
+          SANITY_EVALS_WRITE_TOKEN: ${{ secrets.SANITY_EVALS_WRITE_TOKEN }}
+        run: |
+          set -euo pipefail
+          node scripts/publish-sanity.ts publish \
+            --bundle "${RUNNER_TEMP}/publish-bundle.json" \
+            --project-id f32zcp0u \
+            --dataset production
+
+  notify:
+    name: Alert or close recovery issue
+    needs: [run, publish]
+    if: always() && github.ref == 'refs/heads/main' && inputs.dry_run != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Sync weekly-evals-alert issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_RESULT: ${{ needs.run.result }}
+          PUBLISH_RESULT: ${{ needs.publish.result }}
+          RUN_ID: ${{ needs.run.outputs.run_id }}
+          SUITE: ${{ needs.run.outputs.suite }}
+          FAILURE_REASON: ${{ needs.run.outputs.failure_reason }}
+          OBSERVED_SPEND: ${{ needs.run.outputs.observed_spend }}
+          GIT_SHA: ${{ github.sha }}
+          WORKFLOW_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          label="weekly-evals-alert"
+          gh label create "$label" \
+            --repo "${{ github.repository }}" \
+            --color "d93f0b" \
+            --description "Automated alerts for weekly eval runs" \
+            --force
+
+          existing=$(gh issue list \
+            --repo "${{ github.repository }}" \
+            --label "$label" \
+            --state open \
+            --limit 1 \
+            --json number \
+            --jq '.[0].number // empty')
+
+          if [ "$RUN_RESULT" = "success" ] && [ "$PUBLISH_RESULT" = "success" ]; then
+            if [ -n "$existing" ] && [ "$EVENT_NAME" = "schedule" ]; then
+              gh issue comment "$existing" \
+                --repo "${{ github.repository }}" \
+                --body "Recovered: scheduled run \`${RUN_ID}\` (${SUITE}) published cleanly (${WORKFLOW_URL}). Closing alert."
+              gh issue close "$existing" --repo "${{ github.repository }}"
+            fi
+            exit 0
+          fi
+
+          body=$(cat <<EOF
+          Weekly evals did not publish cleanly.
+
+          - Workflow run: ${WORKFLOW_URL}
+          - Commit: \`${GIT_SHA}\`
+          - Trigger: \`${EVENT_NAME}\`
+          - Suite: \`${SUITE:-unknown}\`
+          - Run ID: \`${RUN_ID:-none}\`
+          - Observed spend: \`${OBSERVED_SPEND:-unknown}\`
+          - Run job: \`${RUN_RESULT}\`
+          - Publish job: \`${PUBLISH_RESULT}\`
+          - Gate summary: ${FAILURE_REASON:-see workflow logs}
+          EOF
+          )
+
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "${{ github.repository }}" --body "$body"
+          else
+            gh issue create \
+              --repo "${{ github.repository }}" \
+              --title "Weekly evals failed to publish" \
+              --label "$label" \
+              --body "$body"
+          fi
