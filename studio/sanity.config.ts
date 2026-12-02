@@ -9,6 +9,17 @@ export default defineConfig({
   title: 'Agent E2E Evals',
   projectId: 'f32zcp0u',
   dataset: 'production',
+  auth: {
+    loginMethod: 'dual',
+    redirectOnSingle: true,
+    providers: [
+      {
+        name: 'saml',
+        title: 'Sanity SSO',
+        url: 'https://api.sanity.io/v2021-10-01/auth/saml/login/a9fd8216',
+      },
+    ],
+  },
   plugins: [structureTool({ structure }), visionTool()],
   schema: {
     types: schemaTypes,
