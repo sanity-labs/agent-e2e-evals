@@ -315,3 +315,59 @@ test('a saved pass needs a vitest summary with no failures, else it is unknown',
   expect(vitestPassed('no summary at all')).toBe(false);
   expect(vitestPassed(' Tests  no tests\n')).toBe(false);
 });
+
+test('records observed harness CLI versions per attempt and row from result.json or manifest fallback', () => {
+  const runDir = mkdtempSync(join(tmpdir(), 'export-cli-'));
+  const add = (run: number, result?: object) => {
+    const outputDir = `m/demo-run-${run}/ts`;
+    if (result) {
+      const dir = join(runDir, outputDir, 'demo/run-1');
+      mkdirSync(join(dir, 'outputs'), { recursive: true });
+      writeFileSync(join(dir, 'result.json'), JSON.stringify(result));
+      writeFileSync(join(dir, 'outputs/eval.txt'), ' Tests  1 passed (1)');
+    }
+    return outputDir;
+  };
+  const out1 = add(1, { status: 'passed', provenance: { agentCliVersion: '2.1.322 (Claude Code)' } });
+  const out2 = add(2, { status: 'passed', provenance: { agentCliVersion: ' 2.1.322 (Claude Code) ' } });
+  const out3 = add(3, { status: 'passed' });
+  add(4, undefined);
+
+  writeFileSync(
+    join(runDir, 'manifest.json'),
+    JSON.stringify({
+      runId: 'r-cli',
+      endedAt: '2026-12-02T00:00:00Z',
+      attempts: [
+        {
+          experiment: 'm',
+          eval: 'demo',
+          run: 1,
+          agentCliVersion: '2.0.0 (stale manifest)',
+          invocations: [{ status: 'passed', seconds: 1 }],
+          outputDir: out1,
+        },
+        { experiment: 'm', eval: 'demo', run: 2, invocations: [{ status: 'passed', seconds: 1 }], outputDir: out2 },
+        {
+          experiment: 'm',
+          eval: 'demo',
+          run: 3,
+          agentCliVersion: '2.1.330 (Claude Code)',
+          invocations: [{ status: 'passed', seconds: 1 }],
+          outputDir: out3,
+        },
+        { experiment: 'm', eval: 'demo', run: 4, invocations: [] },
+      ],
+      stopped: null,
+    }),
+  );
+
+  const report = exportRun(runDir, join(mkdtempSync(join(tmpdir(), 'report-')), 'report.json'));
+  expect(report.attempts.map((attempt) => [attempt.run, attempt.agentCliVersion])).toEqual([
+    [1, '2.1.322 (Claude Code)'],
+    [2, '2.1.322 (Claude Code)'],
+    [3, '2.1.330 (Claude Code)'],
+    [4, null],
+  ]);
+  expect(report.rows[0]!.agentCliVersions).toEqual(['2.1.322 (Claude Code)', '2.1.330 (Claude Code)']);
+});

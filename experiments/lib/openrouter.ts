@@ -1,5 +1,6 @@
 import type { ExperimentConfig } from '@vercel/agent-eval';
 import { baseSetup, nonMcpEvals, sanityEvalEnv } from './base-setup.ts';
+import { HARNESS_CLI_PACKAGES } from './harness-versions.ts';
 import { redactSecrets } from './redact-secrets.ts';
 import { createSanitySkillsSetup } from './sanity-skills-setup.ts';
 
@@ -38,6 +39,7 @@ export function openRouterExperiment(options: { model: string; skills?: boolean;
     agent: 'vercel-ai-gateway/opencode',
     model: `openrouter/${options.model}`,
     agentOptions: {
+      cliPackage: HARNESS_CLI_PACKAGES.opencode,
       extraProviders: {
         openrouter: { options: { apiKey: KEY_PLACEHOLDER } },
         vercel: { options: { apiKey: KEY_PLACEHOLDER } },

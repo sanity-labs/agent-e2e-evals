@@ -62,6 +62,8 @@ export interface Attempt {
   timeoutDiagnostic?: { path: string; status: string };
   /** SHA-256 of the prompt this attempt sends (after any experiment editPrompt), so prompt arms can be verified. */
   promptSha256?: string;
+  /** Harness CLI version observed in the sandbox after install (result.provenance.agentCliVersion). */
+  agentCliVersion?: string;
   skipped?: string;
   error?: string;
 }
@@ -121,7 +123,7 @@ export const TASK_OPTIONS: Record<string, Pick<Partial<ExperimentConfig>, 'copyF
   'sanity-draft-preview': DRAFTPREVIEW,
 };
 
-export async function main(argv: string[]): Promise<string> {
+export async function main(argv: string[], deps?: { runExperiment?: typeof runExperiment }): Promise<string> {
   const { values, positionals } = parseArgs({
     args: argv,
     options: {
@@ -204,7 +206,14 @@ export async function main(argv: string[]): Promise<string> {
     capUsd,
     attemptStopUsd,
     monthlyStopUsd: MONTHLY_STOP_USD,
-    experiments: [] as Array<{ name: string; agent: string; model: string; timeout: number; sandbox: string }>,
+    experiments: [] as Array<{
+      name: string;
+      agent: string;
+      model: string;
+      cliPackage?: string;
+      timeout: number;
+      sandbox: string;
+    }>,
     attempts: [] as Attempt[],
     openRouterUsageAtStart: start.total,
     openRouterUsageAtEnd: null as number | null,
@@ -251,10 +260,13 @@ export async function main(argv: string[]): Promise<string> {
     const config = await loadConfig(resolve(configPath));
     const experiment = basename(configPath, '.ts');
     const model = String(config.model);
+    const rawCliPackage = config.agentOptions?.cliPackage;
+    const cliPackage = typeof rawCliPackage === 'string' && rawCliPackage.trim() ? rawCliPackage.trim() : undefined;
     manifest.experiments.push({
       name: experiment,
       agent: config.agent,
       model,
+      ...(cliPackage ? { cliPackage } : {}),
       timeout: config.timeout,
       sandbox: config.sandbox,
     });
@@ -301,7 +313,7 @@ export async function main(argv: string[]): Promise<string> {
           // Taken now, before the native timer starts, so the snapshot always comes before the native limit.
           const snapshot = createPreDeadlineSnapshot({ deadlineAt: Date.now() + config.timeout * 1000 });
           try {
-            await runExperiment({
+            await (deps?.runExperiment ?? runExperiment)({
               config: {
                 ...config,
                 model,
@@ -312,7 +324,10 @@ export async function main(argv: string[]): Promise<string> {
                 onRunComplete: async (context) => {
                   snapshot.invocationEnded();
                   const runData = (await config.onRunComplete?.(context)) ?? context.runData;
-                  const { status, duration, error, usage: tokens } = runData.result;
+                  const { status, duration, error, usage: tokens, provenance } = runData.result;
+                  const cliVersion =
+                    typeof provenance?.agentCliVersion === 'string' ? provenance.agentCliVersion.trim() : '';
+                  if (cliVersion) attempt.agentCliVersion = cliVersion;
                   attempt.invocations.push({
                     status,
                     seconds: duration,

@@ -10,7 +10,7 @@ We use the [@vercel/agent-eval framework](https://github.com/vercel-labs/agent-e
 Here's some terminology you'll see used throughout @vercel/agent-eval and this project:
 
 - Model - the LLM that's using the agent harness (ex. Claude Haiku 5.5)
-- Harness - the wrapper around the raw model which exposes tools, prompting, etc. for performing tasks (we use OpenCode for every model)
+- Harness - the wrapper around the raw model which exposes tools, prompting, etc. for performing tasks (Claude Code for Claude models, Codex for OpenAI models, and OpenCode for other models or cross-model comparisons)
 - Agent - the combination of a model and harness (ex. OpenCode + GPT-5.6 Terra)
 - Eval - a task we give an agent to measure overall coding capability
   - Each eval includes a prompt, a test suite for grading, and any additional project files to use in the task
@@ -38,7 +38,7 @@ Prefer evals that don't need Sanity APIs.
 
 ## Running evals
 
-Every model runs in the same harness (OpenCode) through OpenRouter, so the model is the main thing that changes between experiments. Experiments live in `experiments/`: one file per model, plus variants such as `-skills`, which installs Sanity's agent skills.
+We run native harnesses where available: Claude Code for Claude models and Codex for OpenAI models (via `experiments/lib/native.ts`), and OpenCode (via `experiments/lib/openrouter.ts`) for models without a native lane or for cross-model OpenCode comparisons. Every lane bills the same OpenRouter key. Experiments live in `experiments/`: one file per model, plus variants such as `-skills`, which installs Sanity's agent skills.
 
 Run a batch with `scripts/run.ts`:
 
@@ -52,8 +52,20 @@ node scripts/run.ts --key-file ~/.openrouter-key --evals sanity-typegen --runs 3
 
 Smoke-test on one eval and one cheap model before a larger batch.
 
+### Harness CLI versions
+
+All three harness CLIs (`@anthropic-ai/claude-code`, `@openai/codex`, and `opencode-ai`) are pinned to exact npm versions in `experiments/lib/harness-versions.ts`, so every attempt in a batch runs the same harness build.
+
+To upgrade a harness:
+
+1. Update its version pin in `experiments/lib/harness-versions.ts` at the start of a batch (never mid-batch).
+2. Run `pnpm test`.
+3. Run a key-leak check on the new version before running a paid batch to confirm the new CLI still does not write the OpenRouter key to disk inside the sandbox.
+
+Each batch's `manifest.json` records the requested `cliPackage` per experiment and the observed `agentCliVersion` per attempt (from `@vercel/agent-eval`'s `provenance.agentCliVersion`), and the summary exporter (`scripts/export-results.ts`) reports the observed CLI versions per row in `report.json` and the summary table.
+
 ## Results
 
-Summarise a batch with `node scripts/export-results.ts results/<runId> [report.json]`. It prints one row per model and task: attempts planned, saved and completed, passes, infrastructure failures, cost, tokens and time. There is no ranking.
+Summarise a batch with `node scripts/export-results.ts results/<runId> [report.json]`. It prints one row per model and task: attempts planned, saved and completed, passes, infrastructure failures, CLI versions, cost, tokens and time. There is no ranking.
 
 An attempt passes only if the project's configured scripts and every check in the eval's `EVAL.ts` pass. Infrastructure failures (rate limits, sandbox faults) are never guessed. Mark one by writing the evidence in `results/<runId>/labels.json`. The starter, presentation, live-content and Functions (blueprints) evals give a label-only outcome: it stays unknown until someone labels it. The July results in `published/` were produced by the previous runner and use its scoring.
