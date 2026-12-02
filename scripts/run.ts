@@ -117,6 +117,7 @@ export const TASK_OPTIONS: Record<string, Pick<Partial<ExperimentConfig>, 'copyF
   'sanity-appsdk-read': APPSDK,
   'sanity-groq-cursor': GROQCURSOR,
   'sanity-portable-text': PORTABLETEXT,
+  'sanity-cta-validation': PORTABLETEXT,
   'sanity-singletons': SINGLETONS,
   'sanity-draft-preview': DRAFTPREVIEW,
 };

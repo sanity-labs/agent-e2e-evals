@@ -34,6 +34,10 @@ test('the Portable Text fixture replays only the Studio config and schema types 
   expect(TASK_OPTIONS['sanity-portable-text']?.protectedPaths).toEqual(['!{sanity.config.ts,schemaTypes/**}']);
 });
 
+test('the CTA validation fixture replays only the Studio config and schema types to the verifier', () => {
+  expect(TASK_OPTIONS['sanity-cta-validation']?.protectedPaths).toEqual(['!{sanity.config.ts,schemaTypes/**}']);
+});
+
 test('the singletons fixture keeps dependency, Vite and PostCSS changes from the verifier but replays other Studio files', async () => {
   const protectedPaths = TASK_OPTIONS['sanity-singletons']?.protectedPaths ?? [];
   const verifier = createRequire(import.meta.url)
