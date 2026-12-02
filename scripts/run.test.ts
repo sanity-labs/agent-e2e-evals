@@ -30,6 +30,10 @@ test('the GROQ cursor fixture replays only the answer file to the verifier', () 
   expect(TASK_OPTIONS['sanity-groq-cursor']?.protectedPaths).toEqual(['!src/pagination.ts']);
 });
 
+test('the Function loop fixture replays only the blueprint and functions/ to the verifier', () => {
+  expect(TASK_OPTIONS['sanity-function-loop']?.protectedPaths).toEqual(['!{sanity.blueprint.ts,functions/**}']);
+});
+
 test('the Portable Text fixture replays only the Studio config and schema types to the verifier', () => {
   expect(TASK_OPTIONS['sanity-portable-text']?.protectedPaths).toEqual(['!{sanity.config.ts,schemaTypes/**}']);
 });
