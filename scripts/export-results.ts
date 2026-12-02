@@ -24,6 +24,7 @@ interface Attempt {
   run: number;
   invocations: Array<{ status: string; seconds: number; costUsd?: number; error?: string }>;
   outputDir?: string;
+  agentCliVersion?: string;
   skipped?: string;
   error?: string;
 }
@@ -44,6 +45,8 @@ export const LABEL_ONLY_EVALS = new Set([
   'sanity-nextjs-starter',
   'sanity-blueprints',
 ]);
+
+const nonEmptyString = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null);
 
 const readJson = <Value>(filePath: string): Value | undefined =>
   existsSync(filePath) ? (JSON.parse(readFileSync(filePath, 'utf8')) as Value) : undefined;
@@ -141,6 +144,7 @@ export function gradeAttempt(attempt: Attempt, label?: Label, batchDir = '.', ru
         status: string;
         error?: string;
         usage?: { totalTokens?: number; inputTokens?: number; outputTokens?: number };
+        provenance?: { agentCliVersion?: string };
       }>(join(runDir, 'result.json'))
     : undefined;
   const testsRan = !!runDir && existsSync(join(runDir, 'outputs/eval.txt'));
@@ -163,6 +167,7 @@ export function gradeAttempt(attempt: Attempt, label?: Label, batchDir = '.', ru
       finished && attempt.invocations.every((invocation) => invocation.costUsd !== undefined)
         ? attempt.invocations.reduce((total, invocation) => total + invocation.costUsd!, 0)
         : null,
+    agentCliVersion: nonEmptyString(result?.provenance?.agentCliVersion) ?? nonEmptyString(attempt.agentCliVersion),
     skillUsed: transcript.skillUsed,
     filesCaptured: projectDir && existsSync(projectDir) ? countFiles(projectDir) : null,
   });
@@ -241,6 +246,11 @@ export function exportRun(runDir: string, reportPath = join(runDir, 'report.json
       known: values.length,
     });
     const experiment = group.slice(0, group.indexOf(' × '));
+    const agentCliVersions = [
+      ...new Set(
+        list.map((attempt) => attempt.agentCliVersion).filter((version): version is string => version !== null),
+      ),
+    ].sort();
     return {
       group,
       planned: planned.get(group) ?? null,
@@ -270,6 +280,7 @@ export function exportRun(runDir: string, reportPath = join(runDir, 'report.json
         : null,
       skillUsedKnown: list.filter((attempt) => attempt.skillUsed !== null).length,
       filesCaptured: stat(known(list.map((attempt) => attempt.filesCaptured))),
+      agentCliVersions,
       retriedAttempts: list.filter((attempt) => attempt.invocations > 1).length,
     };
   });
@@ -322,6 +333,7 @@ if (import.meta.main) {
           : row.skillsInstalled
             ? `${row.skillUsed}/${row.skillUsedKnown}`
             : `${row.skillUsed} (not installed)`,
+      'harness CLI': row.agentCliVersions.length ? row.agentCliVersions.join(', ') : 'unknown',
       'captured files median': format(row.filesCaptured.median),
       'silently retried': row.retriedAttempts,
     })),
