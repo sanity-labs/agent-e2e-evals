@@ -26,6 +26,29 @@ test('the App SDK read fixture replays only the answer file to the verifier', ()
   expect(TASK_OPTIONS['sanity-appsdk-read']?.protectedPaths).toEqual(['!src/PostList.tsx']);
 });
 
+test('the App SDK edit fixture replays src/ArticleEditor.tsx and helpers under src/ while protecting src/App.tsx and configs', async () => {
+  const protectedPaths = TASK_OPTIONS['sanity-appsdk-edit']?.protectedPaths ?? [];
+  const verifier = createRequire(import.meta.url)
+    .resolve('@vercel/agent-eval/package.json')
+    .replace(/package\.json$/, 'dist/lib/agents/verifier.js');
+  const { createProtectedPathMatcher, VERIFIER_PROTECTED_PATHS } = await import(verifier);
+  const isProtected = createProtectedPathMatcher([...VERIFIER_PROTECTED_PATHS, ...protectedPaths]);
+  const replayed = ['src/ArticleEditor.tsx', 'src/components/Foo.tsx', 'src/helpers/status.ts'];
+  const blocked = [
+    'src/App.tsx',
+    'package.json',
+    'npm-shrinkwrap.json',
+    'tsconfig.json',
+    'vitest.config.mjs',
+    'postcss.config.cjs',
+    'vite.config.mjs',
+    '.npmrc',
+    'EVAL.ts',
+  ];
+  expect(replayed.filter(isProtected)).toEqual([]);
+  expect(blocked.filter((path) => !isProtected(path))).toEqual([]);
+});
+
 test('the GROQ cursor fixture replays only the answer file to the verifier', () => {
   expect(TASK_OPTIONS['sanity-groq-cursor']?.protectedPaths).toEqual(['!src/pagination.ts']);
 });
