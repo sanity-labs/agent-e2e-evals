@@ -32,6 +32,7 @@ test('the GROQ cursor fixture replays only the answer file to the verifier', () 
 
 test('the Portable Text fixture replays only the Studio config and schema types to the verifier', () => {
   expect(TASK_OPTIONS['sanity-portable-text']?.protectedPaths).toEqual(['!{sanity.config.ts,schemaTypes/**}']);
+  expect(TASK_OPTIONS['sanity-studio-listeners']?.protectedPaths).toEqual(['!{sanity.config.ts,src/**}']);
 });
 
 test('the singletons fixture keeps dependency, Vite and PostCSS changes from the verifier but replays other Studio files', async () => {
