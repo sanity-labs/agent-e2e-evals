@@ -26,6 +26,10 @@ test('the App SDK read fixture replays only the answer file to the verifier', ()
   expect(TASK_OPTIONS['sanity-appsdk-read']?.protectedPaths).toEqual(['!src/PostList.tsx']);
 });
 
+test('the Sanity Context agent fixture replays only files under src/ to the verifier', () => {
+  expect(TASK_OPTIONS['sanity-context-agent']?.protectedPaths).toEqual(['!src/**']);
+});
+
 test('the GROQ cursor fixture replays only the answer file to the verifier', () => {
   expect(TASK_OPTIONS['sanity-groq-cursor']?.protectedPaths).toEqual(['!src/pagination.ts']);
 });
