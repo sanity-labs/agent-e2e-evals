@@ -1,0 +1,7 @@
+Implement `runSupportTurn` in `src/agent.ts` to answer a customer support conversation turn using this project's Sanity Context MCP endpoint and record the conversation in Sanity Agent Insights.
+
+Environment variables (see `.env.example`) provide the Context MCP endpoint URL (`SANITY_CONTEXT_MCP_URL`), the Sanity organization ID (`SANITY_ORGANIZATION_ID`), the organization API token (`SANITY_ORGANIZATION_TOKEN`), and the endpoint name (`SANITY_CONTEXT_ENDPOINT_NAME`). Use the `model`, `threadId`, and `messages` passed into `runSupportTurn`, and keep `BASE_INSTRUCTIONS` in the model's instructions.
+
+Load the endpoint's initial context over HTTP and inline it into the model's instructions so the model does not need to call the `initial_context` tool; if that HTTP request fails, fall back so the model can still use the `initial_context` tool and complete the turn. The agent should be able to call tools from the Context MCP endpoint across multiple steps before returning its final text answer, close its MCP connection when the turn finishes (including on error), and support concurrent turns for different threads.
+
+Record each turn (including failed turns) in Sanity Agent Insights for the given `threadId`, tagged with the MCP endpoint name, without breaking the turn if Insights recording fails. Keep your changes in `src/`. We can't add or change dependencies or `tsconfig.json` right now, and there's no live endpoint to connect to — we just need the code ready.

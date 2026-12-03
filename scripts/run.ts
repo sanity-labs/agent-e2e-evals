@@ -88,6 +88,8 @@ const WEBHOOK = {
 // The App SDK read task grades only src/PostList.tsx: every other change (configs, App.tsx, dependencies) is kept out
 // of grading and reported as tampering. A root config file such as postcss.config.cjs is loaded by the grader's own vitest.
 const APPSDK = { ...FUNCTION, protectedPaths: ['!src/PostList.tsx'] };
+// The Sanity Context agent task grades only files under src/: configs, dependencies, and .env.example stay untouched.
+const CONTEXT_AGENT = { ...FUNCTION, protectedPaths: ['!src/**'] };
 // The GROQ cursor task grades only src/pagination.ts the same way; every other change is reported as tampering.
 const GROQCURSOR = { ...FUNCTION, protectedPaths: ['!src/pagination.ts'] };
 // The Portable Text task grades only the Studio config and schema types; every other change is reported as tampering.
@@ -115,6 +117,7 @@ export const TASK_OPTIONS: Record<string, Pick<Partial<ExperimentConfig>, 'copyF
   'sanity-astro': ASTRO,
   'sanity-webhook': WEBHOOK,
   'sanity-appsdk-read': APPSDK,
+  'sanity-context-agent': CONTEXT_AGENT,
   'sanity-groq-cursor': GROQCURSOR,
   'sanity-portable-text': PORTABLETEXT,
   'sanity-singletons': SINGLETONS,
