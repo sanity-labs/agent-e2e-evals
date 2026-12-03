@@ -1,0 +1,24 @@
+{
+  "name": "sanity-portable-text-pipeline",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@portabletext/block-tools": "6.0.9",
+    "@portabletext/markdown": "2.9.7",
+    "@portabletext/sanity-bridge": "5.0.2",
+    "@portabletext/schema": "3.1.2",
+    "@portabletext/to-html": "6.0.0",
+    "@sanity/schema": "6.27.0",
+    "jsdom": "29.0.1"
+  },
+  "devDependencies": {
+    "@types/jsdom": "27.0.0",
+    "@types/node": "24.19.2",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
+  }
+}
