@@ -286,3 +286,21 @@ test('the AI Gateway Claude Code and Codex adapters no longer exist, so no exper
   expect(agents).not.toContain('vercel-ai-gateway/claude-code');
   expect(agents).not.toContain('vercel-ai-gateway/codex');
 });
+
+test('sanity-dashboard-app protectedPaths allows sanity.cli.ts and src/** while protecting src/App.tsx and configs', async () => {
+  const protectedPaths = TASK_OPTIONS['sanity-dashboard-app']?.protectedPaths ?? [];
+  expect(protectedPaths).toEqual(['!{sanity.cli.ts,src/**}', 'src/App.tsx']);
+  const verifier = createRequire(import.meta.url)
+    .resolve('@vercel/agent-eval/package.json')
+    .replace(/package\.json$/, 'dist/lib/agents/verifier.js');
+  const { createProtectedPathMatcher, VERIFIER_PROTECTED_PATHS } = await import(verifier);
+  const isProtected = createProtectedPathMatcher([...VERIFIER_PROTECTED_PATHS, ...protectedPaths]);
+  expect(isProtected('sanity.cli.ts')).toBe(false);
+  expect(isProtected('src/EditorialOverview.tsx')).toBe(false);
+  expect(isProtected('src/InspectorPanel.tsx')).toBe(false);
+  expect(isProtected('src/helpers.ts')).toBe(false);
+  expect(isProtected('src/App.tsx')).toBe(true);
+  expect(isProtected('package.json')).toBe(true);
+  expect(isProtected('tsconfig.json')).toBe(true);
+  expect(isProtected('EVAL.ts')).toBe(true);
+});
