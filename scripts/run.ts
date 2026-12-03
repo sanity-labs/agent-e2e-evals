@@ -104,6 +104,7 @@ const DRAFTPREVIEW = {
   ...ASTRO,
   protectedPaths: [...ASTRO.protectedPaths, '**/{vite,postcss}.config.*', '**/.postcssrc*'],
 };
+const FORMSUSPENSE = { ...FUNCTION, protectedPaths: ['!{sanity.config.ts,schemaTypes/**,components/**}'] };
 
 /** Per-eval verifier replay and evidence-capture options. */
 export const TASK_OPTIONS: Record<string, Pick<Partial<ExperimentConfig>, 'copyFiles' | 'protectedPaths'>> = {
@@ -119,6 +120,7 @@ export const TASK_OPTIONS: Record<string, Pick<Partial<ExperimentConfig>, 'copyF
   'sanity-portable-text': PORTABLETEXT,
   'sanity-singletons': SINGLETONS,
   'sanity-draft-preview': DRAFTPREVIEW,
+  'sanity-form-component-suspense': FORMSUSPENSE,
 };
 
 export async function main(argv: string[]): Promise<string> {

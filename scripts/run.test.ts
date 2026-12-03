@@ -279,6 +279,12 @@ test.each(['experiments/claude-haiku-5.5-claude-code.ts', 'experiments/gpt-5.6-t
   },
 );
 
+test('sanity-form-component-suspense replays only sanity.config.ts, schemaTypes/**, and components/**', () => {
+  expect(TASK_OPTIONS['sanity-form-component-suspense']?.protectedPaths).toEqual([
+    '!{sanity.config.ts,schemaTypes/**,components/**}',
+  ]);
+});
+
 test('the AI Gateway Claude Code and Codex adapters no longer exist, so no experiment can bill AI Gateway through them', async () => {
   const { listAgents } = await import('@vercel/agent-eval');
   const agents = listAgents();
