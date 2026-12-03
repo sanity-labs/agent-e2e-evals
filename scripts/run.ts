@@ -100,6 +100,8 @@ const SINGLETONS = {
 };
 // The draft-preview task builds against the same local content API as the Astro task, and also protects the Vite and
 // PostCSS configs, as the singletons task does.
+// The Blueprints stack task grades only sanity.blueprint.ts; every other change is kept out of grading.
+const BLUEPRINTS_STACK = { ...FUNCTION, protectedPaths: ['!sanity.blueprint.ts'] };
 const DRAFTPREVIEW = {
   ...ASTRO,
   protectedPaths: [...ASTRO.protectedPaths, '**/{vite,postcss}.config.*', '**/.postcssrc*'],
@@ -119,6 +121,7 @@ export const TASK_OPTIONS: Record<string, Pick<Partial<ExperimentConfig>, 'copyF
   'sanity-portable-text': PORTABLETEXT,
   'sanity-singletons': SINGLETONS,
   'sanity-draft-preview': DRAFTPREVIEW,
+  'sanity-blueprints-stack': BLUEPRINTS_STACK,
 };
 
 export async function main(argv: string[]): Promise<string> {
