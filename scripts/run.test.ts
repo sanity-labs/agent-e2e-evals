@@ -286,3 +286,25 @@ test('the AI Gateway Claude Code and Codex adapters no longer exist, so no exper
   expect(agents).not.toContain('vercel-ai-gateway/claude-code');
   expect(agents).not.toContain('vercel-ai-gateway/codex');
 });
+
+test('sanity-blueprints-stack replays only sanity.blueprint.ts and blocks configs, functions, and grader files', async () => {
+  const protectedPaths = TASK_OPTIONS['sanity-blueprints-stack']?.protectedPaths ?? [];
+  expect(protectedPaths).toEqual(['!sanity.blueprint.ts']);
+  const verifier = createRequire(import.meta.url)
+    .resolve('@vercel/agent-eval/package.json')
+    .replace(/package\.json$/, 'dist/lib/agents/verifier.js');
+  const { createProtectedPathMatcher, VERIFIER_PROTECTED_PATHS } = await import(verifier);
+  const isProtected = createProtectedPathMatcher([...VERIFIER_PROTECTED_PATHS, ...protectedPaths]);
+  expect(isProtected('sanity.blueprint.ts')).toBe(false);
+  for (const blocked of [
+    'functions/index-article/index.ts',
+    'package.json',
+    'npm-shrinkwrap.json',
+    '.npmrc',
+    'tsconfig.json',
+    'vitest.config.ts',
+    'EVAL.ts',
+  ]) {
+    expect(isProtected(blocked), blocked).toBe(true);
+  }
+});
