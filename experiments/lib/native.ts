@@ -1,5 +1,5 @@
 import type { ExperimentConfig } from '@vercel/agent-eval';
-import { baseSetup, nonMcpEvals, sanityEvalEnv } from './base-setup.ts';
+import { baseSetup, sanityEvalEnv } from './base-setup.ts';
 import { redactSecrets } from './redact-secrets.ts';
 import { createSanitySkillsSetup } from './sanity-skills-setup.ts';
 
@@ -38,7 +38,6 @@ export function nativeExperiment(options: {
     // Claude Code's model roles are pinned in the adapter's auth env (our patch), not here: agentEnv values are
     // redacted as credentials, which would hide the model id in transcripts.
     agentEnv: sanityEvalEnv,
-    evals: nonMcpEvals,
     setup: options.skill
       ? createSanitySkillsSetup(options.harness, options.skill)
       : options.skills
