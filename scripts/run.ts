@@ -92,6 +92,8 @@ const APPSDK = { ...FUNCTION, protectedPaths: ['!src/PostList.tsx'] };
 const GROQCURSOR = { ...FUNCTION, protectedPaths: ['!src/pagination.ts'] };
 // The Portable Text task grades only the Studio config and schema types; every other change is reported as tampering.
 const PORTABLETEXT = { ...FUNCTION, protectedPaths: ['!{sanity.config.ts,schemaTypes/**}'] };
+// The Portable Text pipeline task grades src/ implementation while protecting the shared types contract and configs.
+const PORTABLETEXT_PIPELINE = { ...FUNCTION, protectedPaths: ['!src/**', 'src/types.ts'] };
 // The singletons task lets the agent add any Studio file, so it protects what the schema task protects plus the Vite and
 // PostCSS configs the grader's vitest loads: one that exits would stop grading before any test runs.
 const SINGLETONS = {
@@ -117,6 +119,7 @@ export const TASK_OPTIONS: Record<string, Pick<Partial<ExperimentConfig>, 'copyF
   'sanity-appsdk-read': APPSDK,
   'sanity-groq-cursor': GROQCURSOR,
   'sanity-portable-text': PORTABLETEXT,
+  'sanity-portable-text-pipeline': PORTABLETEXT_PIPELINE,
   'sanity-singletons': SINGLETONS,
   'sanity-draft-preview': DRAFTPREVIEW,
 };
