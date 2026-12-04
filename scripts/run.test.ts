@@ -286,3 +286,33 @@ test('the AI Gateway Claude Code and Codex adapters no longer exist, so no exper
   expect(agents).not.toContain('vercel-ai-gateway/claude-code');
   expect(agents).not.toContain('vercel-ai-gateway/codex');
 });
+
+test('sanity-functions-v2 replays only sanity.blueprint.ts and functions/** and blocks configs, types, and grader files', async () => {
+  const protectedPaths = TASK_OPTIONS['sanity-functions-v2']?.protectedPaths ?? [];
+  expect(protectedPaths).toEqual(['!{sanity.blueprint.ts,functions/**}']);
+  const verifier = createRequire(import.meta.url)
+    .resolve('@vercel/agent-eval/package.json')
+    .replace(/package\.json$/, 'dist/lib/agents/verifier.js');
+  const { createProtectedPathMatcher, VERIFIER_PROTECTED_PATHS } = await import(verifier);
+  const isProtected = createProtectedPathMatcher([...VERIFIER_PROTECTED_PATHS, ...protectedPaths]);
+  for (const allowed of [
+    'sanity.blueprint.ts',
+    'functions/digest-coordinator/index.ts',
+    'functions/score-article/index.ts',
+    'functions/dispatch-alert/index.ts',
+    'functions/shared/client.ts',
+  ]) {
+    expect(isProtected(allowed), allowed).toBe(false);
+  }
+  for (const blocked of [
+    'src/types.ts',
+    'package.json',
+    'npm-shrinkwrap.json',
+    '.npmrc',
+    'tsconfig.json',
+    'vitest.config.ts',
+    'EVAL.ts',
+  ]) {
+    expect(isProtected(blocked), blocked).toBe(true);
+  }
+});
