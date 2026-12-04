@@ -286,3 +286,11 @@ test('the AI Gateway Claude Code and Codex adapters no longer exist, so no exper
   expect(agents).not.toContain('vercel-ai-gateway/claude-code');
   expect(agents).not.toContain('vercel-ai-gateway/codex');
 });
+
+test('sanity-content-releases protects src/types.ts and everything outside src/', async () => {
+  const { TASK_OPTIONS } = await import('./run.ts');
+  expect(TASK_OPTIONS['sanity-content-releases']).toEqual({
+    copyFiles: 'changed',
+    protectedPaths: ['!src/**', 'src/types.ts'],
+  });
+});
