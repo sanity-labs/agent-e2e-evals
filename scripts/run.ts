@@ -104,6 +104,19 @@ const DRAFTPREVIEW = {
   ...ASTRO,
   protectedPaths: [...ASTRO.protectedPaths, '**/{vite,postcss}.config.*', '**/.postcssrc*'],
 };
+// The live-visual-editing task grades Next.js app + Sanity Presentation files; configs and dependencies stay protected.
+const LIVE_VISUAL_EDITING = {
+  ...FUNCTION,
+  protectedPaths: [
+    ...SCHEMA.protectedPaths,
+    'next.config.*',
+    'next-env.d.ts',
+    '.env*',
+    'src/sanity/schemaTypes/**',
+    '**/{vite,postcss}.config.*',
+    '**/.postcssrc*',
+  ],
+};
 
 /** Per-eval verifier replay and evidence-capture options. */
 export const TASK_OPTIONS: Record<string, Pick<Partial<ExperimentConfig>, 'copyFiles' | 'protectedPaths'>> = {
@@ -119,6 +132,7 @@ export const TASK_OPTIONS: Record<string, Pick<Partial<ExperimentConfig>, 'copyF
   'sanity-portable-text': PORTABLETEXT,
   'sanity-singletons': SINGLETONS,
   'sanity-draft-preview': DRAFTPREVIEW,
+  'sanity-live-visual-editing': LIVE_VISUAL_EDITING,
 };
 
 export async function main(argv: string[]): Promise<string> {

@@ -286,3 +286,19 @@ test('the AI Gateway Claude Code and Codex adapters no longer exist, so no exper
   expect(agents).not.toContain('vercel-ai-gateway/claude-code');
   expect(agents).not.toContain('vercel-ai-gateway/codex');
 });
+
+test('sanity-live-visual-editing protects starter configs, lockfile, and schemaTypes', async () => {
+  const { TASK_OPTIONS } = await import('./run.ts');
+  const opts = TASK_OPTIONS['sanity-live-visual-editing'];
+  expect(opts?.copyFiles).toBe('changed');
+  expect(opts?.protectedPaths).toEqual(
+    expect.arrayContaining([
+      'package.json',
+      'npm-shrinkwrap.json',
+      'tsconfig.json',
+      'next.config.*',
+      '.env*',
+      'src/sanity/schemaTypes/**',
+    ]),
+  );
+});
