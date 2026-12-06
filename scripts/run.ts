@@ -104,6 +104,8 @@ const DRAFTPREVIEW = {
   ...ASTRO,
   protectedPaths: [...ASTRO.protectedPaths, '**/{vite,postcss}.config.*', '**/.postcssrc*'],
 };
+// The unattended CLI task grades only src/** while keeping src/types.ts, package.json, and tsconfig.json protected.
+const CLI_UNATTENDED = { ...FUNCTION, protectedPaths: ['!src/**', 'src/types.ts'] };
 
 /** Per-eval verifier replay and evidence-capture options. */
 export const TASK_OPTIONS: Record<string, Pick<Partial<ExperimentConfig>, 'copyFiles' | 'protectedPaths'>> = {
@@ -119,6 +121,7 @@ export const TASK_OPTIONS: Record<string, Pick<Partial<ExperimentConfig>, 'copyF
   'sanity-portable-text': PORTABLETEXT,
   'sanity-singletons': SINGLETONS,
   'sanity-draft-preview': DRAFTPREVIEW,
+  'sanity-cli-unattended': CLI_UNATTENDED,
 };
 
 export async function main(argv: string[]): Promise<string> {

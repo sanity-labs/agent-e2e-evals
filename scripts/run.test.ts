@@ -286,3 +286,11 @@ test('the AI Gateway Claude Code and Codex adapters no longer exist, so no exper
   expect(agents).not.toContain('vercel-ai-gateway/claude-code');
   expect(agents).not.toContain('vercel-ai-gateway/codex');
 });
+
+test('sanity-cli-unattended replays src/ code while keeping src/types.ts and configs protected', async () => {
+  const { TASK_OPTIONS } = await import('./run.ts');
+  const opts = TASK_OPTIONS['sanity-cli-unattended'];
+  expect(opts).toBeDefined();
+  expect(opts?.protectedPaths).toEqual(['!src/**', 'src/types.ts']);
+  expect(opts?.copyFiles).toBe('changed');
+});
