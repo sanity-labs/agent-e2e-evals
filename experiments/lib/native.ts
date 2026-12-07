@@ -1,10 +1,8 @@
 import type { ExperimentConfig } from '@vercel/agent-eval';
 import { baseSetup, nonMcpEvals, sanityEvalEnv } from './base-setup.ts';
+import { HARNESS_CLI_PACKAGES } from './harness-versions.ts';
 import { redactSecrets } from './redact-secrets.ts';
 import { createSanitySkillsSetup } from './sanity-skills-setup.ts';
-
-/** Claude Code version the Claude Code lane installs (agent-eval would install the latest). */
-const CLAUDE_CODE_PACKAGE = '@anthropic-ai/claude-code@2.1.322';
 
 /**
  * One native lane: a model in its maker's own coding agent (Claude on Claude Code, GPT on Codex), as Vercel's
@@ -16,7 +14,7 @@ const CLAUDE_CODE_PACKAGE = '@anthropic-ai/claude-code@2.1.322';
  *
  * The key reaches the agent only through its environment (the patch stops Codex saving it to
  * ~/.codex/auth.json and turns off Codex shell snapshots, which copy the environment into ~/.codex).
- * The Codex CLI version is pinned in the same patch.
+ * Both native CLI versions are pinned in harness-versions.ts via agentOptions.cliPackage.
  */
 export function nativeExperiment(options: {
   harness: 'claude-code' | 'codex';
@@ -27,7 +25,7 @@ export function nativeExperiment(options: {
   return {
     agent: `openrouter/${options.harness}`,
     model: options.model,
-    ...(options.harness === 'claude-code' ? { agentOptions: { cliPackage: CLAUDE_CODE_PACKAGE } } : {}),
+    agentOptions: { cliPackage: HARNESS_CLI_PACKAGES[options.harness] },
     scripts: ['build'],
     runs: 3,
     earlyExit: false,

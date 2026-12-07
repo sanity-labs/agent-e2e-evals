@@ -1,5 +1,5 @@
 diff --git a/dist/lib/agents/claude-code/agent.js b/dist/lib/agents/claude-code/agent.js
-index 58be30ad48f970e10899c67cc1f7cf779215f8c6..1fa18f187166facc3e21af36a2b55c48baffe991 100644
+index 58be30ad48f970e10899c67cc1f7cf779215f8c6..7d3c2536f812cde05b402b20b0d007a46f00a575 100644
 --- a/dist/lib/agents/claude-code/agent.js
 +++ b/dist/lib/agents/claude-code/agent.js
 @@ -6,7 +6,7 @@
@@ -78,7 +78,7 @@ index 5b356aeb5a84d84eea9b60ccb03071c3c98d589f..240a0f0b1e5735520924e9f526b9fd88
    } catch (e) {
      result = {
 diff --git a/dist/lib/agents/codex/agent.js b/dist/lib/agents/codex/agent.js
-index 81f6cfa065870893a11b00fa16885dc2bb9449ad..2c04f2a876617c12edbd051754b62a8d51edbd40 100644
+index 81f6cfa065870893a11b00fa16885dc2bb9449ad..0574b2ba829a5141c0f3791f36d853020fe7f739 100644
 --- a/dist/lib/agents/codex/agent.js
 +++ b/dist/lib/agents/codex/agent.js
 @@ -15,7 +15,7 @@
@@ -126,25 +126,28 @@ index 81f6cfa065870893a11b00fa16885dc2bb9449ad..2c04f2a876617c12edbd051754b62a8d
          defaultModel: 'openai/gpt-5.2-codex',
          o11yAgentName: 'codex',
          bundledSkillsControl: 'configurable',
-@@ -133,7 +138,7 @@ export function createCodexDefinition({ useVercelAiGateway }) {
+@@ -133,15 +138,17 @@ export function createCodexDefinition({ useVercelAiGateway }) {
          // the build copies run.mjs alongside the compiled agent.js).
          runnerPath: fileURLToPath(new URL('./run.mjs', import.meta.url)),
          getApiKeyEnvVar() {
 -            return useVercelAiGateway ? AI_GATEWAY.apiKeyEnvVar : OPENAI_DIRECT.apiKeyEnvVar;
 +            return useVercelAiGateway ? OPENROUTER.apiKeyEnvVar : OPENAI_DIRECT.apiKeyEnvVar;
          },
-         install(_options) {
+-        install(_options) {
++        install(options) {
              // Project deps (retried once), then the Codex CLI globally. Error wording is
-@@ -141,7 +146,7 @@ export function createCodexDefinition({ useVercelAiGateway }) {
+             // preserved verbatim: 'npm install failed (exit code N):\n<last 10>' and
              // 'Codex CLI install failed: <stderr>'.
++            // Patched (sanity evals): honour agentOptions.cliPackage so Codex pins live in experiment config like Claude Code.
++            const cliPackage = options?.agentOptions?.cliPackage || '@openai/codex';
              return [
                  { kind: 'command', cmd: 'npm', args: ['install'], retryOnce: true, errorPrefix: 'npm install failed', errorBody: 'last10', scope: 'project' },
 -                { kind: 'command', cmd: 'npm', args: ['install', '-g', '@openai/codex'], errorPrefix: 'Codex CLI install failed', errorBody: 'stderr' },
-+                { kind: 'command', cmd: 'npm', args: ['install', '-g', '@openai/codex@0.167.0'], errorPrefix: 'Codex CLI install failed', errorBody: 'stderr' },
++                { kind: 'command', cmd: 'npm', args: ['install', '-g', cliPackage], errorPrefix: 'Codex CLI install failed', errorBody: 'stderr' },
              ];
          },
          // Prints e.g. `codex-cli 0.144.0`; recorded as provenance.agentCliVersion.
-@@ -169,7 +174,7 @@ export function createCodexDefinition({ useVercelAiGateway }) {
+@@ -169,7 +176,7 @@ export function createCodexDefinition({ useVercelAiGateway }) {
              // env_key the generated TOML expects: AI_GATEWAY_API_KEY for the "vercel"
              // provider, OPENAI_API_KEY for the built-in "openai" provider. The runner
              // also reads this same env to pipe the key into `codex login`.
@@ -193,6 +196,24 @@ index 4744950bd1c360b95c667e61cf59c968eb1f5447..5ca109b154f815ae40645fccf1509bea
      result = await runAgent(input);
    } catch (e) {
      result = {
+diff --git a/dist/lib/agents/opencode/agent.js b/dist/lib/agents/opencode/agent.js
+index 6061be05e09678b360c46778aae738d8cc56335a..cada3ee0fc04dd6dc40cef9a29732217bf23d78e 100644
+--- a/dist/lib/agents/opencode/agent.js
++++ b/dist/lib/agents/opencode/agent.js
+@@ -144,10 +144,12 @@ export function createOpenCodeDefinition() {
+                 });
+             }
+             else {
++                // Patched (sanity evals): honour agentOptions.cliPackage so OpenCode can be pinned within a batch.
++                const cliPackage = options?.agentOptions?.cliPackage || 'opencode-ai';
+                 steps.push({
+                     kind: 'command',
+                     cmd: 'npm',
+-                    args: ['install', '-g', 'opencode-ai'],
++                    args: ['install', '-g', cliPackage],
+                     errorPrefix: 'OpenCode CLI install failed',
+                     errorBody: 'stderr',
+                 });
 diff --git a/dist/lib/agents/opencode/run.mjs b/dist/lib/agents/opencode/run.mjs
 index d55115dd54de90f4cbf23b4ad842103676149bcd..7533efc2cda81891f504527f0bd97afc4c58268c 100644
 --- a/dist/lib/agents/opencode/run.mjs
@@ -216,7 +237,7 @@ index d55115dd54de90f4cbf23b4ad842103676149bcd..7533efc2cda81891f504527f0bd97afc
    } catch (e) {
      result = {
 diff --git a/dist/lib/agents/plugin/orchestrator.js b/dist/lib/agents/plugin/orchestrator.js
-index 9b58fd349c7074463232b4b7c5e21774af0bae91..f1a6d65ea17874432299413498b4e07fc5e77137 100644
+index 9b58fd349c7074463232b4b7c5e21774af0bae91..1839dde5263113efd72484b9a30407604cd18d77 100644
 --- a/dist/lib/agents/plugin/orchestrator.js
 +++ b/dist/lib/agents/plugin/orchestrator.js
 @@ -136,6 +136,117 @@ export function assertAgentEnv(def, options) {

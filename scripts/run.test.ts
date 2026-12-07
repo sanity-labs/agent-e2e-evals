@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, afterEach, expect, test, vi } from 'vitest';
 import { SLUG_HINT } from '../experiments/gpt-5.6-terra-slug-hint.ts';
+import { HARNESS_CLI_PACKAGES } from '../experiments/lib/harness-versions.ts';
 import { main, TASK_OPTIONS } from './run.ts';
 
 vi.setConfig({ testTimeout: 60_000 });
@@ -127,6 +128,7 @@ async function run(
       projectFiles,
       manifest: JSON.parse(raw) as {
         stopped: string | null;
+        experiments: Array<{ name: string; agent: string; model: string; cliPackage?: string }>;
         attempts: Array<{ skipped?: string; experiment: string; run: number; promptSha256?: string }>;
         stagingProjectsNewlyObserved: Array<{ id: string }> | null;
       },
@@ -285,4 +287,72 @@ test('the AI Gateway Claude Code and Codex adapters no longer exist, so no exper
   expect(agents).toEqual(expect.arrayContaining(['openrouter/claude-code', 'openrouter/codex']));
   expect(agents).not.toContain('vercel-ai-gateway/claude-code');
   expect(agents).not.toContain('vercel-ai-gateway/codex');
+});
+
+test('manifest records the pinned cliPackage for every lane', async () => {
+  const result = await run('cap', [], {}, [
+    'experiments/claude-haiku-5.5-claude-code.ts',
+    'experiments/gpt-6.1-terra-codex.ts',
+    'experiments/gemini-4-hydrogen.ts',
+  ]);
+  if (!('manifest' in result) || !result.manifest)
+    throw new Error(`run failed: ${'error' in result ? result.error : ''}`);
+  expect(result.manifest.experiments.map(({ name, cliPackage }) => [name, cliPackage])).toEqual([
+    ['claude-haiku-5.5-claude-code', HARNESS_CLI_PACKAGES['claude-code']],
+    ['gpt-6.1-terra-codex', HARNESS_CLI_PACKAGES.codex],
+    ['gemini-4-hydrogen', HARNESS_CLI_PACKAGES.opencode],
+  ]);
+});
+
+test('manifest records observed agentCliVersion from run provenance', async () => {
+  const resultsRoot = join(root, 'results');
+  mkdirSync(resultsRoot, { recursive: true });
+  vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ data: { usage: 10, usage_monthly: 10 } })));
+  const resultsDir = await main(
+    [
+      '--key-file',
+      keyFile,
+      '--evals',
+      'sanity-typegen',
+      '--runs',
+      '1',
+      '--cap',
+      '1',
+      'experiments/claude-haiku-5.5-claude-code.ts',
+    ],
+    {
+      runExperiment: async (opts) => {
+        const runData = {
+          result: {
+            status: 'passed',
+            duration: 12,
+            usage: { costUsd: 0.05 },
+            provenance: { agentCliVersion: '  2.1.322 (Claude Code)  ' },
+          },
+        };
+        await opts.config.onRunComplete?.({
+          config: opts.config,
+          fixture: opts.fixtures[0],
+          runNumber: 1,
+          runData,
+        } as never);
+        return {
+          experimentName: opts.experimentName,
+          startedAt: new Date().toISOString(),
+          completedAt: new Date().toISOString(),
+          evals: [],
+        } as never;
+      },
+    },
+  );
+  try {
+    const manifest = JSON.parse(readFileSync(join(resultsDir, 'manifest.json'), 'utf8')) as {
+      attempts: Array<{ agentCliVersion?: string; invocations: Array<{ status: string; seconds: number }> }>;
+    };
+    expect(manifest.attempts).toHaveLength(1);
+    expect(manifest.attempts[0]?.agentCliVersion).toBe('2.1.322 (Claude Code)');
+    expect(manifest.attempts[0]?.invocations).toEqual([{ status: 'passed', seconds: 12, costUsd: 0.05 }]);
+  } finally {
+    rmSync(resultsDir, { recursive: true, force: true });
+  }
 });
