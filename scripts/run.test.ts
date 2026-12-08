@@ -23,6 +23,13 @@ writeFileSync(keyFile, FAKE_KEY);
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 afterEach(() => vi.unstubAllGlobals());
 
+test('only sanity-nextjs-starter opts out of verifier network isolation', () => {
+  expect(TASK_OPTIONS['sanity-nextjs-starter']?.verifierNetwork).toBe('keep');
+  for (const [name, opts] of Object.entries(TASK_OPTIONS)) {
+    if (name !== 'sanity-nextjs-starter') expect(opts.verifierNetwork).toBeUndefined();
+  }
+});
+
 test('the App SDK read fixture replays only the answer file to the verifier', () => {
   expect(TASK_OPTIONS['sanity-appsdk-read']?.protectedPaths).toEqual(['!src/PostList.tsx']);
 });
