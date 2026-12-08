@@ -363,3 +363,7 @@ test('manifest records observed agentCliVersion from run provenance', async () =
     rmSync(resultsDir, { recursive: true, force: true });
   }
 });
+
+test('the Studio listeners fixture replays only sanity.config.ts and src/ to the verifier', () => {
+  expect(TASK_OPTIONS['sanity-studio-listeners']?.protectedPaths).toEqual(['!{sanity.config.ts,src/**}']);
+});
