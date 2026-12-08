@@ -24,6 +24,7 @@ const agents = createRequire(import.meta.url)
 const shared = await import(pathToFileURL(join(agents, 'shared.js')).href);
 const orchestrator = await import(pathToFileURL(join(agents, 'plugin/orchestrator.js')).href);
 const orchestratorVerifier = await import(pathToFileURL(join(agents, 'verifier.js')).href);
+const dockerSandbox = await import(pathToFileURL(join(agents, '../docker-sandbox.js')).href);
 const repo = join(import.meta.dirname, '..');
 const vitestDir = createRequire(import.meta.url)
   .resolve('vitest/package.json')
@@ -513,5 +514,21 @@ describe('verifier network isolation and shared helpers', () => {
       verifierNetwork: 'keep',
     });
     expect(resolved.verifierNetwork).toBe('keep');
+  });
+
+  it('DockerSandboxManager.disconnectNetwork skips the none network and disconnects active networks', async () => {
+    const disconnected: Array<{ name: string; opts: unknown }> = [];
+    await dockerSandbox.DockerSandboxManager.prototype.disconnectNetwork.call({
+      _containerId: 'cid-test',
+      container: { inspect: async () => ({ NetworkSettings: { Networks: { none: {}, bridge: {} } } }) },
+      docker: {
+        getNetwork: (name: string) => ({
+          disconnect: async (opts: unknown) => {
+            disconnected.push({ name, opts });
+          },
+        }),
+      },
+    });
+    expect(disconnected).toEqual([{ name: 'bridge', opts: { Container: 'cid-test', Force: true } }]);
   });
 });

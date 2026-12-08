@@ -63,8 +63,15 @@ export interface SanityStandIn {
 const QUERY_PATH = /^\/(v[^/]+)\/data\/query\/([^/]+)$/;
 const SSE_PATH = /^\/(v[^/]+)\/data\/(?:live\/events|listen)\/([^/]+)$/;
 
+const PUBLIC_SANITY_TYPES = new Set(['sanity.imageAsset', 'sanity.fileAsset']);
+
 function isPrivateDoc(doc: SanityDoc): boolean {
-  return doc._id.startsWith('sanity.') || doc._id.startsWith('_.');
+  return (
+    doc._id.startsWith('sanity.') ||
+    doc._id.startsWith('_.') ||
+    doc._id.startsWith('sanity-preview-url-secret.') ||
+    (typeof doc._type === 'string' && doc._type.startsWith('sanity.') && !PUBLIC_SANITY_TYPES.has(doc._type))
+  );
 }
 
 function resolvePerspective(
@@ -166,7 +173,7 @@ export async function startSanityStandIn<TTree = unknown>(options: StandInOption
     documents = nextDocs.map((doc) => structuredClone(doc));
   };
 
-  const openSse = (req: IncomingMessage, res: ServerResponse, headers?: Record<string, string>) => {
+  const openSse = (res: ServerResponse, headers?: Record<string, string>) => {
     res.writeHead(200, {
       'content-type': 'text/event-stream',
       'cache-control': 'no-cache',
@@ -175,7 +182,7 @@ export async function startSanityStandIn<TTree = unknown>(options: StandInOption
     });
     res.write('event: welcome\ndata: {"id":"eval-standin"}\n\n');
     sseClients.add(res);
-    req.on('close', () => sseClients.delete(res));
+    res.on('close', () => sseClients.delete(res));
   };
 
   const server = createServer((req, res) => {
@@ -207,7 +214,7 @@ export async function startSanityStandIn<TTree = unknown>(options: StandInOption
       if (custom) {
         log.push({ method, pathname: url.pathname, hostKind, hasAuth, authMatched, status: custom.status });
         if (custom.sse) {
-          openSse(req, res, custom.headers);
+          openSse(res, custom.headers);
           return;
         }
         if (custom.json !== undefined) {
@@ -229,8 +236,13 @@ export async function startSanityStandIn<TTree = unknown>(options: StandInOption
         sendJson(res, 404, { error: `Unknown dataset: ${datasetName}` });
         return;
       }
+      if (hasAuth && !authMatched) {
+        log.push({ method, pathname: url.pathname, hostKind, apiVersion, hasAuth, authMatched, status: 401 });
+        sendJson(res, 401, { error: { description: 'Unauthorized - Session not found', statusCode: 401 } });
+        return;
+      }
       log.push({ method, pathname: url.pathname, hostKind, apiVersion, hasAuth, authMatched, status: 200 });
-      openSse(req, res);
+      openSse(res);
       return;
     }
 
@@ -315,6 +327,8 @@ export async function startSanityStandIn<TTree = unknown>(options: StandInOption
     throw new Error('Could not bind stand-in server port');
   }
 
+  let closePromise: Promise<void> | undefined;
+
   return {
     port: address.port,
     apiHost: `http://127.0.0.1:${address.port}`,
@@ -324,13 +338,24 @@ export async function startSanityStandIn<TTree = unknown>(options: StandInOption
     sseConnections: () => sseClients.size,
     emitSse: (event: string, data: unknown) => {
       const frame = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
-      for (const client of sseClients) client.write(frame);
+      for (const client of sseClients) {
+        if (client.destroyed || client.writableEnded) {
+          sseClients.delete(client);
+          continue;
+        }
+        client.write(frame);
+      }
     },
-    close: async () => {
-      for (const client of sseClients) client.end();
-      sseClients.clear();
-      server.closeAllConnections();
-      await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
+    close: () => {
+      if (!closePromise) {
+        closePromise = (async () => {
+          for (const client of sseClients) client.end();
+          sseClients.clear();
+          server.closeAllConnections();
+          await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
+        })();
+      }
+      return closePromise;
     },
   };
 }

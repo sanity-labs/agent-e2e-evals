@@ -12,8 +12,19 @@ const DOCS: SanityDoc[] = [
   { _id: 'drafts.post-1', _type: 'post', title: 'Draft Title', slug: { current: 'hello' } },
   { _id: 'versions.r1.post-1', _type: 'post', title: 'Release Title', slug: { current: 'hello' } },
   { _id: 'drafts.post-only', _type: 'post', title: 'Draft Only', slug: { current: 'draft-only' } },
+  { _id: 'image-abc-100x100-jpg', _type: 'sanity.imageAsset', url: 'https://cdn.sanity.io/images/p/d/abc.jpg' },
   { _id: 'sanity.previewUrlSecret.s1', _type: 'sanity.previewUrlSecret', secret: 'sec-123' },
+  { _id: 'sanity-preview-url-secret.fresh', _type: 'sanity.previewUrlSecret', secret: 'sec-456' },
 ];
+
+async function waitUntil(predicate: () => boolean, timeoutMs = 2_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (predicate()) return;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  throw new Error('Timed out waiting for condition');
+}
 
 describe('sanity-standin helper', () => {
   test('serves GET and POST GROQ queries with perspective resolution and bearer token checks', async () => {
@@ -26,14 +37,29 @@ describe('sanity-standin helper', () => {
     });
     standIns.push(standIn);
 
-    // Unauthenticated published query hides drafts, versions, and private sanity.* docs
+    // Unauthenticated published query hides drafts, versions, and private docs (including hyphenated previewUrlSecret)
+    // while keeping public sanity.imageAsset docs readable
     const pubRes = await fetch(
-      `${standIn.apiHost}/v2025-02-19/data/query/production?query=${encodeURIComponent('*[_type in ["post","sanity.previewUrlSecret"]]|order(_id){_id,title}')}&tag=pub`,
+      `${standIn.apiHost}/v2025-02-19/data/query/production?query=${encodeURIComponent('*[_type in ["post","sanity.previewUrlSecret","sanity.imageAsset"]]|order(_id){_id,_type}')}&tag=pub`,
       { headers: { 'x-eval-host-kind': 'cdn' } },
     );
     expect(pubRes.status).toBe(200);
-    const pubJson = (await pubRes.json()) as { result: Array<{ _id: string; title: string }> };
-    expect(pubJson.result).toEqual([{ _id: 'post-1', title: 'Published Title' }]);
+    const pubJson = (await pubRes.json()) as { result: Array<{ _id: string; _type: string }> };
+    expect(pubJson.result).toEqual([
+      { _id: 'image-abc-100x100-jpg', _type: 'sanity.imageAsset' },
+      { _id: 'post-1', _type: 'post' },
+    ]);
+
+    // Authenticated query can read private previewUrlSecret docs (both dotted and hyphenated IDs)
+    const secretRes = await fetch(
+      `${standIn.apiHost}/v2025-02-19/data/query/production?query=${encodeURIComponent('*[_type=="sanity.previewUrlSecret"]|order(_id)._id')}`,
+      { headers: { authorization: 'Bearer tok-valid' } },
+    );
+    expect(secretRes.status).toBe(200);
+    expect(((await secretRes.json()) as { result: string[] }).result).toEqual([
+      'sanity-preview-url-secret.fresh',
+      'sanity.previewUrlSecret.s1',
+    ]);
 
     // Bad bearer token returns 401
     const badAuth = await fetch(
@@ -42,7 +68,7 @@ describe('sanity-standin helper', () => {
     );
     expect(badAuth.status).toBe(401);
 
-    // Authenticated drafts perspective overlays drafts and exposes private secret docs
+    // Authenticated drafts perspective overlays drafts and supports resultSourceMap
     const draftRes = await fetch(
       `${standIn.apiHost}/v2025-02-19/data/query/production?perspective=drafts&resultSourceMap=true&query=${encodeURIComponent('*[_type=="post"]|order(_id){_id,_originalId,title}')}`,
       { headers: { authorization: 'Bearer tok-valid' } },
@@ -69,7 +95,7 @@ describe('sanity-standin helper', () => {
     expect(relJson.result).toBe('Release Title');
 
     // Request log captures hostKind, perspective, tag, authMatched, query, and status
-    expect(standIn.log).toHaveLength(4);
+    expect(standIn.log).toHaveLength(5);
     expect(standIn.log[0]).toMatchObject({
       hostKind: 'cdn',
       tag: 'pub',
@@ -77,9 +103,10 @@ describe('sanity-standin helper', () => {
       authMatched: false,
       status: 200,
     });
-    expect(standIn.log[1]).toMatchObject({ hasAuth: true, authMatched: false, status: 401 });
-    expect(standIn.log[2]).toMatchObject({ hostKind: 'api', perspective: 'drafts', authMatched: true, status: 200 });
-    expect(standIn.log[3]).toMatchObject({
+    expect(standIn.log[1]).toMatchObject({ hostKind: 'api', hasAuth: true, authMatched: true, status: 200 });
+    expect(standIn.log[2]).toMatchObject({ hasAuth: true, authMatched: false, status: 401 });
+    expect(standIn.log[3]).toMatchObject({ hostKind: 'api', perspective: 'drafts', authMatched: true, status: 200 });
+    expect(standIn.log[4]).toMatchObject({
       method: 'POST',
       perspective: 'r1,drafts',
       params: { slug: 'hello' },
@@ -87,33 +114,76 @@ describe('sanity-standin helper', () => {
     });
   });
 
-  test('supports SSE /data/live/events and /data/listen connections and event emission', async () => {
+  test('supports SSE connections, auth rejection, event emission, and POST disconnect cleanup', async () => {
+    const standIn = await startSanityStandIn({
+      dataset: 'production',
+      documents: DOCS,
+      groq: { parse, evaluate },
+      readToken: 'tok-valid',
+      routes: ({ method, url }) => {
+        if (method === 'POST' && url.pathname === '/v2025-02-19/data/custom-sse') {
+          return { status: 200, sse: true };
+        }
+        return undefined;
+      },
+    });
+    standIns.push(standIn);
+
+    // Bad bearer token on SSE endpoint returns 401
+    const badSse = await fetch(`${standIn.apiHost}/v2025-02-19/data/live/events/production`, {
+      headers: { authorization: 'Bearer wrong-token' },
+    });
+    expect(badSse.status).toBe(401);
+    expect(standIn.sseConnections()).toBe(0);
+
+    // GET SSE connection streams events and cleans up on abort
+    const getController = new AbortController();
+    const getResponse = await fetch(`${standIn.apiHost}/v2025-02-19/data/live/events/production`, {
+      headers: { authorization: 'Bearer tok-valid' },
+      signal: getController.signal,
+    });
+    expect(getResponse.status).toBe(200);
+    expect(getResponse.headers.get('content-type')).toContain('text/event-stream');
+    const getReader = getResponse.body?.getReader();
+    expect(getReader).toBeDefined();
+    const decoder = new TextDecoder();
+
+    const firstChunk = await getReader!.read();
+    expect(decoder.decode(firstChunk.value)).toContain('event: welcome');
+    expect(standIn.sseConnections()).toBe(1);
+
+    standIn.emitSse('message', { tags: ['s1:updated'] });
+    const secondChunk = await getReader!.read();
+    expect(decoder.decode(secondChunk.value)).toContain('s1:updated');
+
+    getController.abort();
+    await waitUntil(() => standIn.sseConnections() === 0);
+
+    // POST custom SSE connection also cleans up on abort (after req body was consumed)
+    const postController = new AbortController();
+    const postResponse = await fetch(`${standIn.apiHost}/v2025-02-19/data/custom-sse`, {
+      method: 'POST',
+      body: JSON.stringify({ listen: true }),
+      signal: postController.signal,
+    });
+    expect(postResponse.status).toBe(200);
+    const postReader = postResponse.body?.getReader();
+    const postWelcome = await postReader!.read();
+    expect(decoder.decode(postWelcome.value)).toContain('event: welcome');
+    expect(standIn.sseConnections()).toBe(1);
+
+    postController.abort();
+    await waitUntil(() => standIn.sseConnections() === 0);
+  });
+
+  test('close() is idempotent when called multiple times', async () => {
     const standIn = await startSanityStandIn({
       dataset: 'production',
       documents: DOCS,
       groq: { parse, evaluate },
     });
-    standIns.push(standIn);
-
-    const controller = new AbortController();
-    const response = await fetch(`${standIn.apiHost}/v2025-02-19/data/live/events/production`, {
-      signal: controller.signal,
-    });
-    expect(response.status).toBe(200);
-    expect(response.headers.get('content-type')).toContain('text/event-stream');
-    const reader = response.body?.getReader();
-    expect(reader).toBeDefined();
-    const decoder = new TextDecoder();
-
-    const firstChunk = await reader!.read();
-    expect(decoder.decode(firstChunk.value)).toContain('event: welcome');
-    expect(standIn.sseConnections()).toBe(1);
-
-    standIn.emitSse('message', { tags: ['s1:updated'] });
-    const secondChunk = await reader!.read();
-    expect(decoder.decode(secondChunk.value)).toContain('s1:updated');
-
-    controller.abort();
+    await standIn.close();
+    await expect(standIn.close()).resolves.toBeUndefined();
   });
 
   test('supports per-eval route overrides and document mutation via setDocuments', async () => {

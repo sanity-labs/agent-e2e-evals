@@ -5,7 +5,7 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
-  '@vercel/agent-eval@2.6.0': 211c2a1acf3d42f81fe2774d818ab7a0f0f5316a8b881536d7ba973774e27601
+  '@vercel/agent-eval@2.6.0': c632ddaf7106c217d82dbc13d72328b6ca29fabad8e52a76c82e4e440ac5f6c7
 
 importers:
 
@@ -19,7 +19,7 @@ importers:
         version: 24.12.2
       '@vercel/agent-eval':
         specifier: 2.6.0
-        version: 2.6.0(patch_hash=211c2a1acf3d42f81fe2774d818ab7a0f0f5316a8b881536d7ba973774e27601)
+        version: 2.6.0(patch_hash=c632ddaf7106c217d82dbc13d72328b6ca29fabad8e52a76c82e4e440ac5f6c7)
       cheerio:
         specifier: 1.2.0
         version: 1.2.0
@@ -2456,7 +2456,7 @@ snapshots:
     dependencies:
       csstype: 3.2.3
 
-  '@vercel/agent-eval@2.6.0(patch_hash=211c2a1acf3d42f81fe2774d818ab7a0f0f5316a8b881536d7ba973774e27601)':
+  '@vercel/agent-eval@2.6.0(patch_hash=c632ddaf7106c217d82dbc13d72328b6ca29fabad8e52a76c82e4e440ac5f6c7)':
     dependencies:
       '@ai-sdk/anthropic': 1.2.12(zod@3.25.76)
       '@vercel/sandbox': 3.9.0

@@ -1,8 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { checkTypes, freePort, runCommand, startServerProcess } from './process.ts';
+import { checkTypes, freePort, runCommand, runCommandAsync, startServerProcess } from './process.ts';
 
 const dirs: string[] = [];
 const makeTempDir = () => {
@@ -27,11 +28,48 @@ describe('process helper', () => {
     expect(result.output).toContain('warn');
   });
 
-  test('checkTypes returns empty string on valid TypeScript and errors on invalid TypeScript', () => {
+  test('runCommandAsync keeps the event loop responsive for in-process servers and enforces timeouts', async () => {
+    const server = createServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/plain' });
+      res.end('from-parent');
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('Expected TCP port');
+
+    try {
+      const result = await runCommandAsync(
+        process.execPath,
+        [
+          '--input-type=module',
+          '-e',
+          `const res = await fetch('http://127.0.0.1:${address.port}/'); console.log(await res.text(), process.env.EVAL_ASYNC); console.error('async-err');`,
+        ],
+        { env: { EVAL_ASYNC: 'ok' } },
+      );
+      expect(result.status).toBe(0);
+      expect(result.stdout.trim()).toBe('from-parent ok');
+      expect(result.stderr.trim()).toBe('async-err');
+      expect(result.output).toContain('from-parent ok');
+      expect(result.output).toContain('async-err');
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+
+    const timedOut = await runCommandAsync(process.execPath, ['-e', 'setTimeout(() => {}, 10_000)'], {
+      timeoutMs: 250,
+    });
+    expect(timedOut.status).not.toBe(0);
+    expect(timedOut.stderr).toContain('timed out');
+  });
+
+  test('checkTypes resolves local node_modules/.bin/tsc and reports TypeScript errors', () => {
     const dir = makeTempDir();
-    mkdirSync(join(dir, 'node_modules', '.bin'), { recursive: true });
-    // Symlink root tsc into fixture dir to test local tsc resolution
+    const binDir = join(dir, 'node_modules', '.bin');
+    mkdirSync(binDir, { recursive: true });
     const rootTsc = join(import.meta.dirname, '..', '..', 'node_modules', '.bin', 'tsc');
+    symlinkSync(rootTsc, join(binDir, 'tsc'));
+
     const okConfig = join(dir, 'tsconfig.ok.json');
     const badConfig = join(dir, 'tsconfig.bad.json');
     writeFileSync(join(dir, 'ok.ts'), 'export const answer: number = 42;\n');
@@ -39,13 +77,8 @@ describe('process helper', () => {
     writeFileSync(okConfig, JSON.stringify({ compilerOptions: { strict: true, noEmit: true }, files: ['ok.ts'] }));
     writeFileSync(badConfig, JSON.stringify({ compilerOptions: { strict: true, noEmit: true }, files: ['bad.ts'] }));
 
-    // Also test via explicit PATH fallback and local .bin resolution
-    const okResult = runCommand(rootTsc, ['--noEmit', '-p', okConfig], { cwd: dir });
-    expect(okResult.status).toBe(0);
-
-    const rootDir = join(import.meta.dirname, '..', '..');
-    expect(checkTypes({ cwd: rootDir, tsconfig: okConfig })).toBe('');
-    expect(checkTypes({ cwd: rootDir, tsconfig: badConfig })).toContain('TS2322');
+    expect(checkTypes({ cwd: dir, tsconfig: okConfig })).toBe('');
+    expect(checkTypes({ cwd: dir, tsconfig: badConfig })).toContain('TS2322');
   });
 
   test('freePort allocates a bindable unused loopback port', async () => {

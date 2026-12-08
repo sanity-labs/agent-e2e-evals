@@ -630,7 +630,7 @@ index 849aed8ba6e6a9bc4e79297eea8a894df0cc021b..72d1f1bf81de15f872fb2b278bbd5d5d
          const pack = tar.pack();
          for (const file of files) {
              const content = typeof file.content === 'string'
-@@ -300,11 +307,22 @@ export class DockerSandboxManager {
+@@ -300,11 +307,25 @@ export class DockerSandboxManager {
              pack.entry({ name: file.path }, content);
          }
          pack.finalize();
@@ -653,6 +653,9 @@ index 849aed8ba6e6a9bc4e79297eea8a894df0cc021b..72d1f1bf81de15f872fb2b278bbd5d5d
 +        const info = await this.container.inspect();
 +        const networks = Object.keys(info.NetworkSettings?.Networks ?? {});
 +        for (const name of networks) {
++            if (name === 'none') {
++                continue;
++            }
 +            await this.docker.getNetwork(name).disconnect({ Container: this._containerId, Force: true });
 +        }
      }
