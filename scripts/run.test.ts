@@ -363,3 +363,7 @@ test('manifest records observed agentCliVersion from run provenance', async () =
     rmSync(resultsDir, { recursive: true, force: true });
   }
 });
+
+test('sanity-appsdk-edit replays only src/** and protects src/App.tsx', () => {
+  expect(TASK_OPTIONS['sanity-appsdk-edit']?.protectedPaths).toEqual(['!src/**', 'src/App.tsx']);
+});

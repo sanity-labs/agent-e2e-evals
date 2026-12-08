@@ -98,6 +98,8 @@ const APPSDK = { ...FUNCTION, protectedPaths: ['!src/PostList.tsx'] };
 // The GROQ cursor task grades only src/pagination.ts the same way; every other change is reported as tampering.
 const GROQCURSOR = { ...FUNCTION, protectedPaths: ['!src/pagination.ts'] };
 // The Portable Text task grades only the Studio config and schema types; every other change is reported as tampering.
+// App SDK edit grades only files under src/ except src/App.tsx.
+const APPSDK_EDIT = { ...FUNCTION, protectedPaths: ['!src/**', 'src/App.tsx'] };
 const PORTABLETEXT = { ...FUNCTION, protectedPaths: ['!{sanity.config.ts,schemaTypes/**}'] };
 // The singletons task lets the agent add any Studio file, so it protects what the schema task protects plus the Vite and
 // PostCSS configs the grader's vitest loads: one that exits would stop grading before any test runs.
@@ -125,6 +127,7 @@ export const TASK_OPTIONS: Record<
   'sanity-astro': ASTRO,
   'sanity-webhook': WEBHOOK,
   'sanity-appsdk-read': APPSDK,
+  'sanity-appsdk-edit': APPSDK_EDIT,
   'sanity-groq-cursor': GROQCURSOR,
   'sanity-portable-text': PORTABLETEXT,
   'sanity-singletons': SINGLETONS,
