@@ -363,3 +363,7 @@ test('manifest records observed agentCliVersion from run provenance', async () =
     rmSync(resultsDir, { recursive: true, force: true });
   }
 });
+
+test('sanity-context-agent replays only src/** to the verifier', () => {
+  expect(TASK_OPTIONS['sanity-context-agent']?.protectedPaths).toEqual(['!src/**']);
+});
