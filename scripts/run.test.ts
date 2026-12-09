@@ -363,3 +363,18 @@ test('manifest records observed agentCliVersion from run provenance', async () =
     rmSync(resultsDir, { recursive: true, force: true });
   }
 });
+
+test('sanity-live-visual-editing protects starter configs, lockfile, and schemaTypes', () => {
+  const opts = TASK_OPTIONS['sanity-live-visual-editing'];
+  expect(opts?.copyFiles).toBe('changed');
+  expect(opts?.protectedPaths).toEqual(
+    expect.arrayContaining([
+      'package.json',
+      'npm-shrinkwrap.json',
+      'tsconfig.json',
+      'next.config.*',
+      '.env*',
+      'src/sanity/schemaTypes/**',
+    ]),
+  );
+});
