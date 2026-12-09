@@ -363,3 +363,9 @@ test('manifest records observed agentCliVersion from run provenance', async () =
     rmSync(resultsDir, { recursive: true, force: true });
   }
 });
+
+test('sanity-form-component-suspense replays only studio config, schemaTypes, and components', () => {
+  expect(TASK_OPTIONS['sanity-form-component-suspense']?.protectedPaths).toEqual([
+    '!{sanity.config.ts,schemaTypes/**,components/**}',
+  ]);
+});
