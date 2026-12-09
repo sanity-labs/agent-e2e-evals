@@ -107,6 +107,8 @@ const SINGLETONS = {
 };
 // The draft-preview task builds against the same local content API as the Astro task, and also protects the Vite and
 // PostCSS configs, as the singletons task does.
+// The Content Releases task grades only src/ (excluding protected src/types.ts).
+const CONTENT_RELEASES = { ...FUNCTION, protectedPaths: ['!src/**', 'src/types.ts'] };
 const DRAFTPREVIEW = {
   ...ASTRO,
   protectedPaths: [...ASTRO.protectedPaths, '**/{vite,postcss}.config.*', '**/.postcssrc*'],
@@ -129,6 +131,7 @@ export const TASK_OPTIONS: Record<
   'sanity-portable-text': PORTABLETEXT,
   'sanity-singletons': SINGLETONS,
   'sanity-draft-preview': DRAFTPREVIEW,
+  'sanity-content-releases': CONTENT_RELEASES,
 };
 
 export async function main(argv: string[], deps?: { runExperiment?: typeof runExperiment }): Promise<string> {
