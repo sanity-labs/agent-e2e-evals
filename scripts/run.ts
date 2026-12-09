@@ -103,7 +103,7 @@ const PORTABLETEXT = { ...FUNCTION, protectedPaths: ['!{sanity.config.ts,schemaT
 // PostCSS configs the grader's vitest loads: one that exits would stop grading before any test runs.
 const SINGLETONS = {
   ...FUNCTION,
-  protectedPaths: [...SCHEMA.protectedPaths, '**/{vite,postcss}.config.*', '**/.postcssrc*'],
+  protectedPaths: [...SCHEMA.protectedPaths, '**/{vite,postcss,vitest}.config.*', '**/.postcssrc*', 'sanity.cli.*'],
 };
 // The draft-preview task builds against the same local content API as the Astro task, and also protects the Vite and
 // PostCSS configs, as the singletons task does.
