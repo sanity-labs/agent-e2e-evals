@@ -1,5 +1,5 @@
 import type { ExperimentConfig } from '@vercel/agent-eval';
-import { baseSetup, nonMcpEvals, sanityEvalEnv } from './base-setup.ts';
+import { baseSetup, sanityEvalEnv } from './base-setup.ts';
 import { HARNESS_CLI_PACKAGES } from './harness-versions.ts';
 import { redactSecrets } from './redact-secrets.ts';
 import { createSanitySkillsSetup } from './sanity-skills-setup.ts';
@@ -53,7 +53,6 @@ export function openRouterExperiment(options: { model: string; skills?: boolean;
     timeout: 1800,
     sandbox: 'docker',
     agentEnv: { ...sanityEvalEnv, OPENCODE_CONFIG_CONTENT },
-    evals: nonMcpEvals,
     setup: options.skill
       ? createSanitySkillsSetup('opencode', options.skill)
       : options.skills
