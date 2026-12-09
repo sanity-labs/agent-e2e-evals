@@ -363,3 +363,7 @@ test('manifest records observed agentCliVersion from run provenance', async () =
     rmSync(resultsDir, { recursive: true, force: true });
   }
 });
+
+test('sanity-content-releases protects src/types.ts and everything outside src/', () => {
+  expect(TASK_OPTIONS['sanity-content-releases']?.protectedPaths).toEqual(['!src/**', 'src/types.ts']);
+});
