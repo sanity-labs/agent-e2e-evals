@@ -107,6 +107,18 @@ const SINGLETONS = {
 };
 // The draft-preview task builds against the same local content API as the Astro task, and also protects the Vite and
 // PostCSS configs, as the singletons task does.
+const LIVE_VISUAL_EDITING = {
+  ...FUNCTION,
+  protectedPaths: [
+    ...SCHEMA.protectedPaths,
+    'next.config.*',
+    'next-env.d.ts',
+    '.env*',
+    'src/sanity/schemaTypes/**',
+    '**/{vite,postcss}.config.*',
+    '**/.postcssrc*',
+  ],
+};
 const DRAFTPREVIEW = {
   ...ASTRO,
   protectedPaths: [...ASTRO.protectedPaths, '**/{vite,postcss}.config.*', '**/.postcssrc*'],
@@ -129,6 +141,7 @@ export const TASK_OPTIONS: Record<
   'sanity-portable-text': PORTABLETEXT,
   'sanity-singletons': SINGLETONS,
   'sanity-draft-preview': DRAFTPREVIEW,
+  'sanity-live-visual-editing': LIVE_VISUAL_EDITING,
 };
 
 export async function main(argv: string[], deps?: { runExperiment?: typeof runExperiment }): Promise<string> {
