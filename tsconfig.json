@@ -40,5 +40,5 @@
     "moduleDetection": "force",
     "skipLibCheck": true
   },
-  "include": ["experiments", "scripts", "evals/*/EVAL.ts"]
+  "include": ["experiments", "scripts", "evals/_helpers", "evals/*/EVAL.ts"]
 }

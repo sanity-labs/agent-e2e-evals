@@ -237,10 +237,20 @@ index d55115dd54de90f4cbf23b4ad842103676149bcd..7533efc2cda81891f504527f0bd97afc
    } catch (e) {
      result = {
 diff --git a/dist/lib/agents/plugin/orchestrator.js b/dist/lib/agents/plugin/orchestrator.js
-index 9b58fd349c7074463232b4b7c5e21774af0bae91..1839dde5263113efd72484b9a30407604cd18d77 100644
+index 9b58fd349c7074463232b4b7c5e21774af0bae91..f98e1c95d165e267c00926f8a436ff49360b5919 100644
 --- a/dist/lib/agents/plugin/orchestrator.js
 +++ b/dist/lib/agents/plugin/orchestrator.js
-@@ -136,6 +136,117 @@ export function assertAgentEnv(def, options) {
+@@ -12,7 +12,8 @@
+  * generated-file capture, transcript o11y parsing, and abort/timeout handling.
+  * None of that can move into the sandbox — it IS the host↔sandbox control plane.
+  */
+-import { readFileSync } from 'node:fs';
++import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
++import { dirname, join, posix, relative } from 'node:path';
+ import { fileURLToPath } from 'node:url';
+ import { createSandbox, collectLocalFiles, resolveBackend, splitTestFiles, verifyNoTestFiles, ENV_VAR_NAME_PATTERN, } from '../../sandbox.js';
+ import { AGENT_EVAL_VERSION } from '../../version.js';
+@@ -136,6 +137,181 @@ export function assertAgentEnv(def, options) {
   * Run install steps, reproducing the old per-step error wording.
   * Throws on final failure so the caller's catch turns it into an error result.
   */
@@ -355,10 +365,79 @@ index 9b58fd349c7074463232b4b7c5e21774af0bae91..1839dde5263113efd72484b9a3040760
 +            'so the grader would install one using the agent\'s package.json and .npmrc');
 +    }
 +}
++/** Patched (sanity evals): collect shared eval helper files from sibling evals/_helpers/ (skipping tests). */
++export function collectSharedHelpers(fixturePath) {
++    const helpersDir = join(dirname(fixturePath), '_helpers');
++    if (!existsSync(helpersDir)) {
++        return [];
++    }
++    const collected = [];
++    const walk = (dir) => {
++        for (const entry of readdirSync(dir)) {
++            if (entry.startsWith('.') || entry === 'node_modules') {
++                continue;
++            }
++            const fullPath = join(dir, entry);
++            const stats = statSync(fullPath);
++            if (stats.isDirectory()) {
++                walk(fullPath);
++                continue;
++            }
++            if (entry.endsWith('.test.ts') || entry.endsWith('.test.mjs')) {
++                continue;
++            }
++            if (entry === 'package.json' || entry.endsWith('.ts') || entry.endsWith('.mjs')) {
++                collected.push({
++                    path: relative(helpersDir, fullPath).replaceAll('\\', '/'),
++                    content: readFileSync(fullPath),
++                });
++            }
++        }
++    };
++    walk(helpersDir);
++    return collected.sort((left, right) => left.path.localeCompare(right.path));
++}
++/** Patched (sanity evals): upload shared helpers alongside the workspace at ../_helpers so EVAL.ts imports resolve without polluting fixture tsconfig. */
++export async function uploadSharedHelpers(sandbox, helperFiles) {
++    if (!helperFiles || helperFiles.length === 0) {
++        return;
++    }
++    const targetDir = posix.join(posix.dirname(sandbox.getWorkingDirectory()), '_helpers');
++    if (typeof sandbox.uploadFilesTo === 'function') {
++        await sandbox.uploadFilesTo(helperFiles, targetDir);
++        return;
++    }
++    const files = Object.fromEntries(helperFiles.map((file) => [
++        posix.join(targetDir, file.path),
++        typeof file.content === 'string' ? file.content : file.content.toString('utf8'),
++    ]));
++    await sandbox.writeFiles(files);
++}
++/** Patched (sanity evals): disconnect verifier container network before grading unless opted out or using an LLM judge. */
++export function shouldDisconnectVerifierNetwork(options, allFiles) {
++    if (options.verifierNetwork === 'keep') {
++        return false;
++    }
++    if (options.validation !== 'none' && fixtureUsesJudge(allFiles)) {
++        return false;
++    }
++    return true;
++}
++/** Patched (sanity evals): apply Docker verifier network isolation when enabled. */
++export async function isolateVerifierNetwork(verifier, options, allFiles) {
++    if (shouldDisconnectVerifierNetwork(options, allFiles) && verifier.backend === 'docker') {
++        await verifier.disconnectNetwork();
++    }
++}
  async function runInstallSteps(sandbox, steps) {
      for (const step of steps) {
          const exec = () => step.kind === 'shell'
-@@ -226,7 +337,8 @@ async function validate(sandbox, testFiles, transcript, def, options, judgeRunti
+@@ -222,12 +398,14 @@ async function writeConfigFiles(sandbox, def, options) {
+  * runtime) and run it. Shared by both verifiers so the grading environment is
+  * built the same way in the agent's sandbox and in a separate one.
+  */
+-async function validate(sandbox, testFiles, transcript, def, options, judgeRuntime, workspaceEnv, usage) {
++async function validate(sandbox, testFiles, transcript, def, options, judgeRuntime, workspaceEnv, usage, helperFiles = []) {
      // The JUDGE's auth env is set on the eval process so EVAL.ts judge matchers can
      // re-invoke the agent in-sandbox (the vitest process inherits it to children).
      // By default the judge is the codegen agent+model; options.judge pins a fixed one.
@@ -366,9 +445,28 @@ index 9b58fd349c7074463232b4b7c5e21774af0bae91..1839dde5263113efd72484b9a3040760
 +    // Patched (sanity evals): the model key reaches the grader only when an EVAL file can call the judge.
 +    const validationEnv = { ...(fixtureUsesJudge(testFiles) ? judgeRuntime.authEnv : {}), ...workspaceEnv };
      if (options.validation !== 'none') {
++        await uploadSharedHelpers(sandbox, helperFiles);
          await sandbox.uploadFiles(testFiles);
          await createVitestConfig(sandbox);
-@@ -533,11 +645,14 @@ async function runOnce(def, fixturePath, options, provenance) {
+         await injectTranscriptContext(sandbox, transcript, def.o11yAgentName, options.model, usage);
+@@ -347,6 +525,7 @@ async function runOnce(def, fixturePath, options, provenance) {
+         // 1. Collect fixture files; hold test files back until validation.
+         const allFiles = await collectLocalFiles(fixturePath);
+         const { workspaceFiles, testFiles } = splitTestFiles(allFiles);
++        const helperFiles = collectSharedHelpers(fixturePath);
+         if (aborted) {
+             return { success: false, output: '', error: 'Aborted', duration: Date.now() - startTime };
+         }
+@@ -476,7 +655,7 @@ async function runOnce(def, fixturePath, options, provenance) {
+         if (!separate) {
+             // Shared verifier (the default): grade in the agent's own sandbox. With
+             // protectedPaths set, tampering is only reported; grading is unchanged.
+-            const validationResults = await validate(sandbox, testFiles, transcript, def, options, judgeRuntime, neutralWorkspace.env, usage);
++            const validationResults = await validate(sandbox, testFiles, transcript, def, options, judgeRuntime, neutralWorkspace.env, usage, helperFiles);
+             // 11. Capture generated/deleted files (git diff).
+             const { generatedFiles, deletedFiles } = await captureGeneratedFiles(sandbox);
+             return {
+@@ -533,11 +712,14 @@ async function runOnce(def, fixturePath, options, provenance) {
              await options.setup(verifier);
          }
          const verifierWorkspace = await prepareNeutralWorkspace(verifier);
@@ -384,6 +482,18 @@ index 9b58fd349c7074463232b4b7c5e21774af0bae91..1839dde5263113efd72484b9a3040760
          if (options.validation !== 'none' && fixtureUsesJudge(allFiles)) {
              const { judgeDef, judgeOptions } = judgeRuntime;
              await runInstallSteps(verifier, agentInstallSteps(judgeDef.install(judgeOptions)));
+@@ -546,8 +728,9 @@ async function runOnce(def, fixturePath, options, provenance) {
+                 await verifier.writeFiles({ [RUNNER_PATH]: runnerSource });
+             }
+         }
+-        //   g. Grade.
+-        const validationResults = await validate(verifier, testFiles, transcript, def, options, judgeRuntime, verifierWorkspace.env, usage);
++        //   g. Disconnect verifier network on Docker (unless opted out or judge is used) and grade.
++        await isolateVerifierNetwork(verifier, options, allFiles);
++        const validationResults = await validate(verifier, testFiles, transcript, def, options, judgeRuntime, verifierWorkspace.env, usage, helperFiles);
+         return {
+             success: validationResults.allPassed,
+             output: agentOutput,
 diff --git a/dist/lib/agents/shared.js b/dist/lib/agents/shared.js
 index 213be2037fe23ae9fc9816d9da9ec9230f739cfc..e5be7b6357178196cfdd2a7f402071a9994fa97c 100644
 --- a/dist/lib/agents/shared.js
@@ -432,6 +542,19 @@ index 213be2037fe23ae9fc9816d9da9ec9230f739cfc..e5be7b6357178196cfdd2a7f402071a9
  export const AI_GATEWAY = {
      baseUrl: 'https://ai-gateway.vercel.sh',
      openAiBaseUrl: 'https://ai-gateway.vercel.sh/v1',
+diff --git a/dist/lib/agents/types.d.ts b/dist/lib/agents/types.d.ts
+index 973cd2829687f400cf891c7d07c555b5cfc59fdf..94354261c5ced9a241dcc3fa059857cda1d2087a 100644
+--- a/dist/lib/agents/types.d.ts
++++ b/dist/lib/agents/types.d.ts
+@@ -70,6 +70,8 @@ export interface AgentRunOptions {
+     /** Globs the agent must not change (see `ExperimentConfig.protectedPaths`).
+      * Default undefined: no tampering report in shared mode. */
+     protectedPaths?: string[];
++    /** Patched (sanity evals): 'none' (default on Docker) disconnects verifier networks before grading; 'keep' opts out. */
++    verifierNetwork?: 'none' | 'keep';
+ }
+ /**
+  * Result from running a script.
 diff --git a/dist/lib/agents/verifier.js b/dist/lib/agents/verifier.js
 index 7bc628eda02dbc443afd5fa14c837bfa3d9afbb6..f0208d6934e90602c224a39c0ff0178b1d6588cb 100644
 --- a/dist/lib/agents/verifier.js
@@ -445,3 +568,145 @@ index 7bc628eda02dbc443afd5fa14c837bfa3d9afbb6..f0208d6934e90602c224a39c0ff0178b
  ];
  /**
   * True when a path matches any of the globs, or isn't a canonical workspace
+diff --git a/dist/lib/config.js b/dist/lib/config.js
+index 5fd0f6496fe58920a3dc869c87543d02b44c55fd..6bda8da305e5e359f90e09c2a76ce9e567ba0462 100644
+--- a/dist/lib/config.js
++++ b/dist/lib/config.js
+@@ -85,6 +85,8 @@ const experimentConfigSchema = z.object({
+         .optional(),
+     verifier: z.enum(['shared', 'separate']).optional(),
+     protectedPaths: z.array(z.string().min(1)).optional(),
++    // Patched (sanity evals): disconnect verifier container network before grading unless 'keep'.
++    verifierNetwork: z.enum(['none', 'keep']).optional(),
+ });
+ function isReporter(value) {
+     if (value === null || typeof value !== 'object')
+@@ -146,6 +148,7 @@ export function resolveConfig(config) {
+         agentEnv: config.agentEnv,
+         verifier: config.verifier,
+         protectedPaths: config.protectedPaths,
++        verifierNetwork: config.verifierNetwork,
+     };
+ }
+ /**
+diff --git a/dist/lib/docker-sandbox.d.ts b/dist/lib/docker-sandbox.d.ts
+index 939f66f0f25feb9c1c9b32f75e803ab694665968..66b30da283fb454d0358a14ace8b8dc6a7e4cb45 100644
+--- a/dist/lib/docker-sandbox.d.ts
++++ b/dist/lib/docker-sandbox.d.ts
+@@ -96,6 +96,10 @@ export declare class DockerSandboxManager implements Sandbox {
+      * Upload files to the container using tar archive.
+      */
+     uploadFiles(files: SandboxFile[]): Promise<void>;
++    /** Patched (sanity evals): upload files to an explicit directory in the container. */
++    uploadFilesTo(files: SandboxFile[], targetDir: string): Promise<void>;
++    /** Patched (sanity evals): disconnect every attached Docker network, leaving loopback only. */
++    disconnectNetwork(): Promise<void>;
+     /**
+      * Get the working directory.
+      */
+diff --git a/dist/lib/docker-sandbox.js b/dist/lib/docker-sandbox.js
+index 849aed8ba6e6a9bc4e79297eea8a894df0cc021b..72d1f1bf81de15f872fb2b278bbd5d5d1dd56250 100644
+--- a/dist/lib/docker-sandbox.js
++++ b/dist/lib/docker-sandbox.js
+@@ -285,13 +285,20 @@ export class DockerSandboxManager {
+      * Upload files to the container using tar archive.
+      */
+     async uploadFiles(files) {
++        await this.uploadFilesTo(files, CONTAINER_WORKDIR);
++    }
++    /**
++     * Patched (sanity evals): upload files into an explicit directory inside the container
++     * (used to place shared eval helpers at /home/sandbox/_helpers outside the workspace).
++     */
++    async uploadFilesTo(files, targetDir) {
+         if (!this.container) {
+             throw new Error('Container not initialized');
+         }
+         if (files.length === 0) {
+             return;
+         }
+-        // Create a tar archive
++        await this.runCommandAsRoot('mkdir', ['-p', targetDir]);
+         const pack = tar.pack();
+         for (const file of files) {
+             const content = typeof file.content === 'string'
+@@ -300,11 +307,25 @@ export class DockerSandboxManager {
+             pack.entry({ name: file.path }, content);
+         }
+         pack.finalize();
+-        // Upload to container
+-        await this.container.putArchive(pack, { path: CONTAINER_WORKDIR });
+-        // Fix ownership - putArchive uploads as root, but we need files owned by node user
+-        // so that OpenCode and other agents can edit them
+-        await this.runCommandAsRoot('chown', ['-R', `${SANDBOX_UID}:${SANDBOX_GID}`, CONTAINER_WORKDIR]);
++        await this.container.putArchive(pack, { path: targetDir });
++        await this.runCommandAsRoot('chown', ['-R', `${SANDBOX_UID}:${SANDBOX_GID}`, targetDir]);
++    }
++    /**
++     * Patched (sanity evals): disconnect every attached Docker network so only loopback
++     * (127.0.0.1 / ::1) remains reachable inside the verifier container during grading.
++     */
++    async disconnectNetwork() {
++        if (!this.container) {
++            throw new Error('Container not initialized');
++        }
++        const info = await this.container.inspect();
++        const networks = Object.keys(info.NetworkSettings?.Networks ?? {});
++        for (const name of networks) {
++            if (name === 'none') {
++                continue;
++            }
++            await this.docker.getNetwork(name).disconnect({ Container: this._containerId, Force: true });
++        }
+     }
+     /**
+      * Get the working directory.
+diff --git a/dist/lib/runner.js b/dist/lib/runner.js
+index 5f1f2e2cb0478d10199813e8f7d9b91370c9bf49..c21ea029d549cde5b9e190be3ba9aef842555464 100644
+--- a/dist/lib/runner.js
++++ b/dist/lib/runner.js
+@@ -155,6 +155,7 @@ export async function runExperiment(options) {
+                 agentEnv: config.agentEnv,
+                 verifier: config.verifier,
+                 protectedPaths: config.protectedPaths,
++                verifierNetwork: config.verifierNetwork,
+             }),
+             new Promise((_, reject) => {
+                 timeoutId = setTimeout(() => {
+@@ -388,6 +389,7 @@ export async function runSingleEval(fixture, options) {
+             agentEnv: options.agentEnv,
+             verifier: options.verifier,
+             protectedPaths: options.protectedPaths,
++            verifierNetwork: options.verifierNetwork,
+         });
+         results.push(agentResultToEvalRunData(agentResult, { o11yAgentName }));
+     }
+diff --git a/dist/lib/types.d.ts b/dist/lib/types.d.ts
+index 92c15fd0e8eafd5fbd277c7d046fa941366518ca..d16c435d5add30354b3b6b26c00063debb2c422d 100644
+--- a/dist/lib/types.d.ts
++++ b/dist/lib/types.d.ts
+@@ -199,6 +199,8 @@ export interface ExperimentConfig {
+      * @default undefined — no tampering report in shared mode.
+      */
+     protectedPaths?: string[];
++    /** Patched (sanity evals): 'none' (default on Docker) disconnects verifier networks before grading; 'keep' opts out. */
++    verifierNetwork?: 'none' | 'keep';
+ }
+ /**
+  * Receives results as runs and experiments complete, so they can go somewhere
+@@ -286,6 +288,7 @@ export interface ResolvedExperimentConfig {
+     agentEnv?: Record<string, string>;
+     verifier?: VerifierMode;
+     protectedPaths?: string[];
++    verifierNetwork?: 'none' | 'keep';
+ }
+ /**
+  * Resolved experiment config with all defaults applied.
+@@ -316,6 +319,7 @@ export interface RunnableExperimentConfig {
+     agentEnv?: Record<string, string>;
+     verifier?: VerifierMode;
+     protectedPaths?: string[];
++    verifierNetwork?: 'none' | 'keep';
+ }
+ /**
+  * Required files for a valid eval fixture.

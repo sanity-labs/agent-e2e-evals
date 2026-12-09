@@ -13,6 +13,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { loadAllFixtures, resolveConfig } from '@vercel/agent-eval';
 import { afterEach, describe, expect, it } from 'vitest';
 
 // The pnpm patch stops files the agent writes from steering the grader. These tests run the patched agent-eval code
@@ -23,6 +24,7 @@ const agents = createRequire(import.meta.url)
 const shared = await import(pathToFileURL(join(agents, 'shared.js')).href);
 const orchestrator = await import(pathToFileURL(join(agents, 'plugin/orchestrator.js')).href);
 const orchestratorVerifier = await import(pathToFileURL(join(agents, 'verifier.js')).href);
+const dockerSandbox = await import(pathToFileURL(join(agents, '../docker-sandbox.js')).href);
 const repo = join(import.meta.dirname, '..');
 const vitestDir = createRequire(import.meta.url)
   .resolve('vitest/package.json')
@@ -418,5 +420,115 @@ describe('grader patch', () => {
     ],
   ])('refuses %s', async (_, packages, workspaces) => {
     await expect(orchestrator.assertRegistryOnly(lockfile(packages), workspaces)).rejects.toThrow(/Grader refused/);
+  });
+});
+
+describe('verifier network isolation and shared helpers', () => {
+  it('loadAllFixtures ignores evals/_helpers cleanly with zero errors', () => {
+    const { fixtures, errors } = loadAllFixtures(join(repo, 'evals'));
+    expect(errors).toEqual([]);
+    expect(fixtures.length).toBeGreaterThan(0);
+    expect(fixtures.some((fixture) => fixture.name.includes('_helpers'))).toBe(false);
+  });
+
+  it('collectSharedHelpers ships helper sources and package.json while skipping tests', () => {
+    const files = orchestrator.collectSharedHelpers(join(repo, 'evals', 'sanity-schema'));
+    const paths = files.map((file: { path: string }) => file.path);
+    expect(paths).toContain('package.json');
+    expect(paths).toContain('process.ts');
+    expect(paths).toContain('sanity-standin.ts');
+    expect(paths.some((filePath: string) => filePath.endsWith('.test.ts'))).toBe(false);
+  });
+
+  it('uploadSharedHelpers targets the sibling _helpers directory outside the workspace', async () => {
+    const uploaded: Array<{ targetDir: string; paths: string[] }> = [];
+    const dockerLike = {
+      getWorkingDirectory: () => '/home/sandbox/workspace',
+      uploadFilesTo: async (files: Array<{ path: string }>, targetDir: string) => {
+        uploaded.push({ targetDir, paths: files.map((file) => file.path) });
+      },
+    };
+    const helperFiles = [
+      { path: 'package.json', content: Buffer.from('{"type":"module"}') },
+      { path: 'process.ts', content: Buffer.from('export const ok = true;') },
+    ];
+    await orchestrator.uploadSharedHelpers(dockerLike, helperFiles);
+    expect(uploaded).toEqual([{ targetDir: '/home/sandbox/_helpers', paths: ['package.json', 'process.ts'] }]);
+
+    const written: Record<string, string> = {};
+    const vercelLike = {
+      getWorkingDirectory: () => '/workspace',
+      writeFiles: async (files: Record<string, string>) => Object.assign(written, files),
+    };
+    await orchestrator.uploadSharedHelpers(vercelLike, helperFiles);
+    expect(Object.keys(written).sort()).toEqual(['/_helpers/package.json', '/_helpers/process.ts']);
+  });
+
+  it('disconnects Docker verifier network by default, keeping it for judge evals, explicit opt-outs, and non-Docker backends', async () => {
+    const plainEval = [{ path: 'EVAL.ts', content: Buffer.from("import { test } from 'vitest';") }];
+    const judgeEval = [{ path: 'EVAL.ts', content: Buffer.from("import '@vercel/agent-eval/eval';") }];
+
+    expect(orchestrator.shouldDisconnectVerifierNetwork({}, plainEval)).toBe(true);
+    expect(orchestrator.shouldDisconnectVerifierNetwork({ verifierNetwork: 'none' }, plainEval)).toBe(true);
+    expect(orchestrator.shouldDisconnectVerifierNetwork({ verifierNetwork: 'keep' }, plainEval)).toBe(false);
+    expect(orchestrator.shouldDisconnectVerifierNetwork({}, judgeEval)).toBe(false);
+
+    let disconnectCount = 0;
+    const dockerVerifier = {
+      backend: 'docker',
+      disconnectNetwork: async () => {
+        disconnectCount++;
+      },
+    };
+    await orchestrator.isolateVerifierNetwork(dockerVerifier, {}, plainEval);
+    expect(disconnectCount).toBe(1);
+
+    await orchestrator.isolateVerifierNetwork(dockerVerifier, { verifierNetwork: 'keep' }, plainEval);
+    expect(disconnectCount).toBe(1);
+
+    await orchestrator.isolateVerifierNetwork(dockerVerifier, {}, judgeEval);
+    expect(disconnectCount).toBe(1);
+
+    await orchestrator.isolateVerifierNetwork(
+      {
+        backend: 'vercel',
+        disconnectNetwork: async () => {
+          disconnectCount++;
+        },
+      },
+      {},
+      plainEval,
+    );
+    expect(disconnectCount).toBe(1);
+  });
+
+  it('isolates the separate verifier right before validate() and preserves verifierNetwork through resolveConfig()', () => {
+    const src = readFileSync(join(agents, 'plugin/orchestrator.js'), 'utf8');
+    expect(src).toContain(
+      'await isolateVerifierNetwork(verifier, options, allFiles);\n        const validationResults = await validate(verifier, testFiles, transcript, def, options, judgeRuntime, verifierWorkspace.env, usage, helperFiles);',
+    );
+    const resolved = resolveConfig({
+      agent: 'claude-code',
+      model: 'opus',
+      verifier: 'separate',
+      verifierNetwork: 'keep',
+    });
+    expect(resolved.verifierNetwork).toBe('keep');
+  });
+
+  it('DockerSandboxManager.disconnectNetwork skips the none network and disconnects active networks', async () => {
+    const disconnected: Array<{ name: string; opts: unknown }> = [];
+    await dockerSandbox.DockerSandboxManager.prototype.disconnectNetwork.call({
+      _containerId: 'cid-test',
+      container: { inspect: async () => ({ NetworkSettings: { Networks: { none: {}, bridge: {} } } }) },
+      docker: {
+        getNetwork: (name: string) => ({
+          disconnect: async (opts: unknown) => {
+            disconnected.push({ name, opts });
+          },
+        }),
+      },
+    });
+    expect(disconnected).toEqual([{ name: 'bridge', opts: { Container: 'cid-test', Force: true } }]);
   });
 });

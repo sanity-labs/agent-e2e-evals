@@ -70,7 +70,12 @@ export interface Attempt {
 
 // The starter's build installs the app itself, so an agent edit to either entrypoint must not
 // reach the grader. Its app changes are saved for manual review (env files dropped by redactSecrets).
-const STARTER = { protectedPaths: ['package.json', 'build.mjs'], copyFiles: 'changed' as const };
+const STARTER = {
+  protectedPaths: ['package.json', 'build.mjs'],
+  copyFiles: 'changed' as const,
+  // build.mjs installs ./app dependencies during validation, so starter needs outbound network in the verifier.
+  verifierNetwork: 'keep' as const,
+};
 // The Function and migration tasks save their changed files for failure review. Deleted
 // files are not saved: changed-file evidence, not a replayable final tree.
 const FUNCTION = { copyFiles: 'changed' as const };
@@ -108,7 +113,10 @@ const DRAFTPREVIEW = {
 };
 
 /** Per-eval verifier replay and evidence-capture options. */
-export const TASK_OPTIONS: Record<string, Pick<Partial<ExperimentConfig>, 'copyFiles' | 'protectedPaths'>> = {
+export const TASK_OPTIONS: Record<
+  string,
+  Pick<Partial<ExperimentConfig>, 'copyFiles' | 'protectedPaths' | 'verifierNetwork'>
+> = {
   'sanity-nextjs-starter': STARTER,
   'sanity-blueprints': FUNCTION,
   'sanity-migration': MIGRATION,

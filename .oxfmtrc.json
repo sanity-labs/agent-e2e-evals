@@ -5,5 +5,13 @@
   "sortImports": {
     "newlinesBetween": false
   },
-  "ignorePatterns": ["evals/*/**", "!evals/*/EVAL.ts", "!evals/*/EVAL.tsx", "published/**", "studio/**", "app/**"]
+  "ignorePatterns": [
+    "evals/*/**",
+    "!evals/_helpers/**",
+    "!evals/*/EVAL.ts",
+    "!evals/*/EVAL.tsx",
+    "published/**",
+    "studio/**",
+    "app/**"
+  ]
 }
