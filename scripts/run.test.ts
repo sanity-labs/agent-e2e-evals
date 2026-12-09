@@ -363,3 +363,7 @@ test('manifest records observed agentCliVersion from run provenance', async () =
     rmSync(resultsDir, { recursive: true, force: true });
   }
 });
+
+test('the CTA validation fixture replays only the Studio config and schema types to the verifier', () => {
+  expect(TASK_OPTIONS['sanity-cta-validation']?.protectedPaths).toEqual(['!{sanity.config.ts,schemaTypes/**}']);
+});

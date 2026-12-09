@@ -127,6 +127,7 @@ export const TASK_OPTIONS: Record<
   'sanity-appsdk-read': APPSDK,
   'sanity-groq-cursor': GROQCURSOR,
   'sanity-portable-text': PORTABLETEXT,
+  'sanity-cta-validation': PORTABLETEXT,
   'sanity-singletons': SINGLETONS,
   'sanity-draft-preview': DRAFTPREVIEW,
 };
