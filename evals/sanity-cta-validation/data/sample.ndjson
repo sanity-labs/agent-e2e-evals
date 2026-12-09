@@ -1,0 +1,4 @@
+{"_id":"page-home","_type":"page","title":"Home","sections":[{"_key":"h1","_type":"hero","heading":"Build faster","cta":{"_type":"cta","label":"See pricing","internal":"/pricing"}},{"_key":"t1","_type":"textSection","text":"Everything you need in one place."}]}
+{"_id":"page-pricing","_type":"page","title":"Pricing","sections":[{"_key":"h1","_type":"hero","heading":"Simple pricing"},{"_key":"t1","_type":"textSection","text":"Pay for what you use."}]}
+{"_id":"page-docs","_type":"page","title":"Docs","sections":[{"_key":"t1","_type":"textSection","text":"Start here."},{"_key":"h1","_type":"hero","heading":"Read the docs","cta":{"_type":"cta","label":"Open the docs","external":"https://docs.example.com"}}]}
+{"_id":"siteSettings","_type":"siteSettings","title":"Acme","footer":{"text":"Acme Inc.","cta":{"_type":"cta","label":"Contact us","internal":"/contact"}}}
