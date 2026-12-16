@@ -12,11 +12,11 @@ export interface EvalDataset {
   /** Runs one or more Sanity Content Lake actions (e.g. releases/versions) using the write token. */
   action: (actions: unknown | readonly unknown[]) => Promise<unknown>;
   /** Executes a GROQ query against this dataset using the read token. */
-  query: <T = unknown>(
+  query: <TResult = unknown>(
     groq: string,
     params?: Record<string, unknown>,
     perspective?: string | readonly string[],
-  ) => Promise<T>;
+  ) => Promise<TResult>;
   cleanup: () => Promise<void>;
 }
 
@@ -205,11 +205,11 @@ export async function createEvalDataset(
     return res.json();
   };
 
-  const query = async <T = unknown>(
+  const query = async <TResult = unknown>(
     groq: string,
     params: Record<string, unknown> = {},
     perspective?: string | readonly string[],
-  ): Promise<T> => {
+  ): Promise<TResult> => {
     const qs = new URLSearchParams();
     if (perspective) qs.set('perspective', Array.isArray(perspective) ? perspective.join(',') : String(perspective));
     const suffix = qs.size > 0 ? `?${qs.toString()}` : '';
@@ -226,7 +226,7 @@ export async function createEvalDataset(
       },
       `query ${dataset}`,
     );
-    const body = (await res.json()) as { result: T };
+    const body = (await res.json()) as { result: TResult };
     return body.result;
   };
 

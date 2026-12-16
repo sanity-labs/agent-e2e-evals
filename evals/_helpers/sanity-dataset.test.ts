@@ -72,6 +72,16 @@ describe('sanity-dataset helper', () => {
     expect(calls[3]?.auth).toBe('Bearer sk-write-token');
     expect(calls[3]?.body).toEqual({ mutations: [{ createOrReplace: { _id: 'p1', _type: 'product', title: 'Mug' } }] });
     expect(calls[4]?.auth).toBe('Bearer sk-dev-token');
+
+    await ds.action({ actionType: 'sanity.action.release.create', releaseId: 'rA' });
+    const rows = await ds.query<string[]>('*[_type == "product"]._id', { limit: 5 }, ['rA', 'drafts']);
+    expect(rows).toBeUndefined();
+    expect(calls.slice(5).map((call) => `${call.method} ${call.url.replace(/^https:\/\/[^/]+/, '')}`)).toEqual([
+      `POST /v2025-02-19/data/actions/${ds.dataset}`,
+      `POST /v2025-02-19/data/query/${ds.dataset}?perspective=rA%2Cdrafts`,
+    ]);
+    expect(calls[5]?.auth).toBe('Bearer sk-write-token');
+    expect(calls[6]?.auth).toBe('Bearer sk-read-token');
   });
 
   test('cleans up created dataset and throws UNKNOWN when seeding fails', async () => {
