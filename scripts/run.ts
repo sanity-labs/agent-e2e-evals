@@ -115,11 +115,30 @@ const DRAFTPREVIEW = {
   protectedPaths: [...ASTRO.protectedPaths, '**/{vite,postcss}.config.*', '**/.postcssrc*'],
 };
 
+export type TaskOptions = Pick<Partial<ExperimentConfig>, 'copyFiles' | 'protectedPaths' | 'verifierNetwork'> & {
+  /** Host env var names forwarded to the verifier (EVAL.ts) only — never the agent sandbox. */
+  verifierEnvKeys?: readonly string[];
+};
+
+/** Resolve per-eval options, picking any declared verifier-only env vars from the host environment. */
+export function resolveTaskOptions(
+  evalName: string,
+  env: NodeJS.ProcessEnv = process.env,
+): Pick<Partial<ExperimentConfig>, 'copyFiles' | 'protectedPaths' | 'verifierNetwork' | 'verifierEnv'> {
+  const entry = TASK_OPTIONS[evalName];
+  if (!entry) return {};
+  const { verifierEnvKeys, ...rest } = entry;
+  if (!verifierEnvKeys?.length) return rest;
+  const verifierEnv: Record<string, string> = {};
+  for (const key of verifierEnvKeys) {
+    const value = env[key]?.trim();
+    if (value) verifierEnv[key] = value;
+  }
+  return Object.keys(verifierEnv).length > 0 ? { ...rest, verifierEnv } : rest;
+}
+
 /** Per-eval verifier replay and evidence-capture options. */
-export const TASK_OPTIONS: Record<
-  string,
-  Pick<Partial<ExperimentConfig>, 'copyFiles' | 'protectedPaths' | 'verifierNetwork'>
-> = {
+export const TASK_OPTIONS: Record<string, TaskOptions> = {
   'sanity-nextjs-starter': STARTER,
   'sanity-blueprints': FUNCTION,
   'sanity-function-loop': FNLOOP,
@@ -331,7 +350,7 @@ export async function main(argv: string[], deps?: { runExperiment?: typeof runEx
                 model,
                 runs: 1,
                 evals: evalName,
-                ...TASK_OPTIONS[evalName],
+                ...resolveTaskOptions(evalName),
                 setup: snapshot.wrapSetup(config.setup),
                 onRunComplete: async (context) => {
                   snapshot.invocationEnded();
