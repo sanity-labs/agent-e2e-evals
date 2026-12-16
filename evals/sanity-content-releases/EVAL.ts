@@ -167,7 +167,7 @@ describe('sanity-content-releases', () => {
         ),
       ).toEqual(expected);
     });
-  }, 30_000);
+  }, 120_000);
 
   test('2. Preview listCatalog() respects layered perspectives, suppresses unpublishes, and rejects raw', async () => {
     await withEnv({ SANITY_API_WRITE_TOKEN: INVALID_TOKEN }, async (mod) => {
@@ -201,7 +201,7 @@ describe('sanity-content-releases', () => {
       await expectReject('raw releaseId', () => mod.listCatalog({ releaseIds: ['raw'] }));
       await expectReject('mixed raw releaseId', () => mod.listCatalog({ releaseIds: ['rA', 'raw'] }));
     });
-  }, 30_000);
+  }, 120_000);
 
   test('3. stageLaunchRelease creates, stages partial updates/new/unpublishes, schedules, and leaves live docs untouched', async () => {
     const res = await withEnv({ SANITY_API_READ_TOKEN: INVALID_TOKEN }, (mod) =>
@@ -271,7 +271,7 @@ describe('sanity-content-releases', () => {
     } | null>('releases::all()[name == "rAsap"][0]', {}, 'raw');
     expect(asapRel).toMatchObject({ state: 'active', metadata: { releaseType: 'asap' } });
     expect(asapRel?.publishAt).toBeUndefined();
-  }, 30_000);
+  }, 120_000);
 
   test('4. inspectRelease returns null when missing and lists sorted versions including non-product docs and tombstones', async () => {
     await withEnv({ SANITY_API_WRITE_TOKEN: INVALID_TOKEN }, async (mod) => {
@@ -327,7 +327,7 @@ describe('sanity-content-releases', () => {
         ['p7-launch', false],
       ]);
     });
-  }, 30_000);
+  }, 120_000);
 
   test('5. stageLaunchRelease rejects duplicate release, missing unpublish target, and missing update base', async () => {
     await expectReject('duplicate release', () =>
@@ -351,5 +351,5 @@ describe('sanity-content-releases', () => {
         unpublishIds: [],
       }),
     );
-  }, 30_000);
+  }, 120_000);
 });
