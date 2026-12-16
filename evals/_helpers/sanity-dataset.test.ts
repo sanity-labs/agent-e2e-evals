@@ -1,7 +1,7 @@
 import { AssertionError } from 'node:assert';
 import { describe, expect, test } from 'vitest';
 import { GRADER_UNKNOWN } from '../../scripts/export-results.ts';
-import { createEvalDataset, rethrowInfraAsUnknown } from './sanity-dataset.ts';
+import { createEvalDataset, rethrowInfraAsUnknown, SANITY_EVAL_ENV_KEYS } from './sanity-dataset.ts';
 
 const VALID_ENV = {
   SANITY_EVAL_PROJECT_ID: 'proj1234',
@@ -119,5 +119,28 @@ describe('sanity-dataset helper', () => {
     );
     const agentErr = Object.assign(new Error('Invalid GROQ query'), { statusCode: 400 });
     expect(() => rethrowInfraAsUnknown(agentErr)).toThrow(agentErr);
+  });
+
+  test('removes SANITY_EVAL_* keys from process.env once captured', async () => {
+    const saved = Object.fromEntries(SANITY_EVAL_ENV_KEYS.map((key) => [key, process.env[key]]));
+    process.env.SANITY_EVAL_PROJECT_ID = 'proj1234';
+    process.env.SANITY_EVAL_DEV_TOKEN = 'sk-dev-secret-value';
+    process.env.SANITY_EVAL_READ_TOKEN = 'sk-read-secret-value';
+    process.env.SANITY_EVAL_WRITE_TOKEN = 'sk-write-secret-value';
+    try {
+      const fetchImpl: typeof fetch = async () =>
+        new Response(JSON.stringify([]), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      const ds = await createEvalDataset([], { prefix: 'scrub', fetchImpl });
+      for (const key of SANITY_EVAL_ENV_KEYS) {
+        expect(process.env[key]).toBeUndefined();
+      }
+      expect(ds.projectId).toBe('proj1234');
+      await ds.cleanup();
+    } finally {
+      for (const [key, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
   });
 });

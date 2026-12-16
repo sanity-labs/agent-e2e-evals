@@ -344,13 +344,17 @@ export async function main(argv: string[], deps?: { runExperiment?: typeof runEx
           // Taken now, before the native timer starts, so the snapshot always comes before the native limit.
           const snapshot = createPreDeadlineSnapshot({ deadlineAt: Date.now() + config.timeout * 1000 });
           try {
+            const taskOptions = resolveTaskOptions(evalName);
+            if (taskOptions.verifierEnv && config.verifier !== 'separate') {
+              throw new Error(`Eval "${evalName}" sets verifierEnv and requires verifier: 'separate'`);
+            }
             await (deps?.runExperiment ?? runExperiment)({
               config: {
                 ...config,
                 model,
                 runs: 1,
                 evals: evalName,
-                ...resolveTaskOptions(evalName),
+                ...taskOptions,
                 setup: snapshot.wrapSetup(config.setup),
                 onRunComplete: async (context) => {
                   snapshot.invocationEnded();

@@ -135,6 +135,10 @@ export async function createEvalDataset(
     throw unknownError(`missing Sanity eval credentials: ${missing.join(', ')}`);
   }
 
+  if (env === process.env) {
+    for (const key of SANITY_EVAL_ENV_KEYS) delete process.env[key];
+  }
+
   const fetchImpl = options.fetchImpl ?? fetch;
   const apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
   const prefix = (options.prefix ?? 'eval').toLowerCase().replace(/[^a-z0-9-]/g, '-');
