@@ -9,6 +9,14 @@ export interface EvalDataset {
   readToken: string;
   writeToken: string;
   apiVersion: string;
+  /** Runs one or more Sanity Content Lake actions (e.g. releases/versions) using the write token. */
+  action: (actions: unknown | readonly unknown[]) => Promise<unknown>;
+  /** Executes a GROQ query against this dataset using the read token. */
+  query: <T = unknown>(
+    groq: string,
+    params?: Record<string, unknown>,
+    perspective?: string | readonly string[],
+  ) => Promise<T>;
   cleanup: () => Promise<void>;
 }
 
@@ -179,5 +187,48 @@ export async function createEvalDataset(
     }
   }
 
-  return { projectId, dataset, readToken, writeToken, apiVersion, cleanup };
+  const action = async (actions: unknown | readonly unknown[]): Promise<unknown> => {
+    const list = Array.isArray(actions) ? actions : [actions];
+    const res = await apiRequest(
+      fetchImpl,
+      `${baseUrl}/data/actions/${encodeURIComponent(dataset)}`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${writeToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ actions: list }),
+      },
+      `run actions on ${dataset}`,
+    );
+    return res.json();
+  };
+
+  const query = async <T = unknown>(
+    groq: string,
+    params: Record<string, unknown> = {},
+    perspective?: string | readonly string[],
+  ): Promise<T> => {
+    const qs = new URLSearchParams();
+    if (perspective) qs.set('perspective', Array.isArray(perspective) ? perspective.join(',') : String(perspective));
+    const suffix = qs.size > 0 ? `?${qs.toString()}` : '';
+    const res = await apiRequest(
+      fetchImpl,
+      `${baseUrl}/data/query/${encodeURIComponent(dataset)}${suffix}`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${readToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ query: groq, params }),
+      },
+      `query ${dataset}`,
+    );
+    const body = (await res.json()) as { result: T };
+    return body.result;
+  };
+
+  return { projectId, dataset, readToken, writeToken, apiVersion, action, query, cleanup };
 }
