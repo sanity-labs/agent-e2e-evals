@@ -363,3 +363,7 @@ test('manifest records observed agentCliVersion from run provenance', async () =
     rmSync(resultsDir, { recursive: true, force: true });
   }
 });
+
+test('the Function loop fixture replays only the blueprint and functions/ to the verifier', () => {
+  expect(TASK_OPTIONS['sanity-function-loop']?.protectedPaths).toEqual(['!{sanity.blueprint.ts,functions/**}']);
+});
