@@ -57,7 +57,15 @@ test('the singletons fixture keeps dependency, Vite and PostCSS changes from the
     'schemaTypes/page.ts',
   ];
   const blocked = ['postcss.config.cjs', 'postcss.config.ts', '.postcssrc.json', 'sub/.postcssrc', 'vite.config.mjs'];
-  blocked.push('package.json', 'npm-shrinkwrap.json', '.npmrc', 'tsconfig.json', 'vitest.config.mjs', 'EVAL.ts');
+  blocked.push(
+    'package.json',
+    'npm-shrinkwrap.json',
+    '.npmrc',
+    'tsconfig.json',
+    'vitest.config.mjs',
+    'sanity.cli.ts',
+    'EVAL.ts',
+  );
   expect(replayed.filter(isProtected)).toEqual([]);
   expect(blocked.filter((path) => !isProtected(path))).toEqual([]);
 });
