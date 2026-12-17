@@ -11,7 +11,7 @@ import { join, resolve } from 'node:path';
 import { afterAll, afterEach, expect, test, vi } from 'vitest';
 import { SLUG_HINT } from '../experiments/gpt-5.6-terra-slug-hint.ts';
 import { HARNESS_CLI_PACKAGES } from '../experiments/lib/harness-versions.ts';
-import { main, TASK_OPTIONS } from './run.ts';
+import { main, resolveTaskOptions, TASK_OPTIONS } from './run.ts';
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -366,4 +366,36 @@ test('manifest records observed agentCliVersion from run provenance', async () =
 
 test('the Function loop fixture replays only the blueprint and functions/ to the verifier', () => {
   expect(TASK_OPTIONS['sanity-function-loop']?.protectedPaths).toEqual(['!{sanity.blueprint.ts,functions/**}']);
+});
+
+test('resolveTaskOptions forwards only declared verifierEnvKeys from host env and omits them when unset', () => {
+  const prev = TASK_OPTIONS['__test-live'];
+  TASK_OPTIONS['__test-live'] = {
+    copyFiles: 'changed',
+    verifierNetwork: 'keep',
+    verifierEnvKeys: ['SANITY_EVAL_PROJECT_ID', 'SANITY_EVAL_DEV_TOKEN'],
+  };
+  try {
+    expect(resolveTaskOptions('__test-live', {})).toEqual({
+      copyFiles: 'changed',
+      verifierNetwork: 'keep',
+    });
+    expect(
+      resolveTaskOptions('__test-live', {
+        SANITY_EVAL_PROJECT_ID: 'zkz86qvp',
+        SANITY_EVAL_DEV_TOKEN: 'sk-dev',
+        OPENROUTER_API_KEY: 'should-not-leak',
+      }),
+    ).toEqual({
+      copyFiles: 'changed',
+      verifierNetwork: 'keep',
+      verifierEnv: {
+        SANITY_EVAL_PROJECT_ID: 'zkz86qvp',
+        SANITY_EVAL_DEV_TOKEN: 'sk-dev',
+      },
+    });
+  } finally {
+    if (prev === undefined) delete TASK_OPTIONS['__test-live'];
+    else TASK_OPTIONS['__test-live'] = prev;
+  }
 });

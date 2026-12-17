@@ -237,7 +237,7 @@ index d55115dd54de90f4cbf23b4ad842103676149bcd..7533efc2cda81891f504527f0bd97afc
    } catch (e) {
      result = {
 diff --git a/dist/lib/agents/plugin/orchestrator.js b/dist/lib/agents/plugin/orchestrator.js
-index 9b58fd349c7074463232b4b7c5e21774af0bae91..f98e1c95d165e267c00926f8a436ff49360b5919 100644
+index 9b58fd349c7074463232b4b7c5e21774af0bae91..d69be8d3c4c45f25f7635fcf0c6224cfb454ba5d 100644
 --- a/dist/lib/agents/plugin/orchestrator.js
 +++ b/dist/lib/agents/plugin/orchestrator.js
 @@ -12,7 +12,8 @@
@@ -250,6 +250,15 @@ index 9b58fd349c7074463232b4b7c5e21774af0bae91..f98e1c95d165e267c00926f8a436ff49
  import { fileURLToPath } from 'node:url';
  import { createSandbox, collectLocalFiles, resolveBackend, splitTestFiles, verifyNoTestFiles, ENV_VAR_NAME_PATTERN, } from '../../sandbox.js';
  import { AGENT_EVAL_VERSION } from '../../version.js';
+@@ -99,7 +100,7 @@ export function resolveJudgeRuntime(def, options) {
+  * left out rather than turning redaction into a throw.
+  */
+ export function runCredentials(def, options) {
+-    const credentials = [options.apiKey, ...Object.values(options.agentEnv ?? {})];
++    const credentials = [options.apiKey, ...Object.values(options.agentEnv ?? {}), ...Object.values(options.verifierEnv ?? {})];
+     try {
+         const judgeApiKey = resolveJudgeRuntime(def, options).judgeOptions.apiKey;
+         if (judgeApiKey && judgeApiKey !== options.apiKey)
 @@ -136,6 +137,181 @@ export function assertAgentEnv(def, options) {
   * Run install steps, reproducing the old per-step error wording.
   * Throws on final failure so the caller's catch turns it into an error result.
@@ -442,8 +451,8 @@ index 9b58fd349c7074463232b4b7c5e21774af0bae91..f98e1c95d165e267c00926f8a436ff49
      // re-invoke the agent in-sandbox (the vitest process inherits it to children).
      // By default the judge is the codegen agent+model; options.judge pins a fixed one.
 -    const validationEnv = { ...judgeRuntime.authEnv, ...workspaceEnv };
-+    // Patched (sanity evals): the model key reaches the grader only when an EVAL file can call the judge.
-+    const validationEnv = { ...(fixtureUsesJudge(testFiles) ? judgeRuntime.authEnv : {}), ...workspaceEnv };
++    // Patched (sanity evals): verifierEnv and judge auth reach validation only (never the agent); workspaceEnv wins.
++    const validationEnv = { ...options.verifierEnv, ...(fixtureUsesJudge(testFiles) ? judgeRuntime.authEnv : {}), ...workspaceEnv };
      if (options.validation !== 'none') {
 +        await uploadSharedHelpers(sandbox, helperFiles);
          await sandbox.uploadFiles(testFiles);
@@ -543,15 +552,17 @@ index 213be2037fe23ae9fc9816d9da9ec9230f739cfc..e5be7b6357178196cfdd2a7f402071a9
      baseUrl: 'https://ai-gateway.vercel.sh',
      openAiBaseUrl: 'https://ai-gateway.vercel.sh/v1',
 diff --git a/dist/lib/agents/types.d.ts b/dist/lib/agents/types.d.ts
-index 973cd2829687f400cf891c7d07c555b5cfc59fdf..94354261c5ced9a241dcc3fa059857cda1d2087a 100644
+index 973cd2829687f400cf891c7d07c555b5cfc59fdf..af1a597f562870a134ab2540542cfea04903f45e 100644
 --- a/dist/lib/agents/types.d.ts
 +++ b/dist/lib/agents/types.d.ts
-@@ -70,6 +70,8 @@ export interface AgentRunOptions {
+@@ -70,6 +70,10 @@ export interface AgentRunOptions {
      /** Globs the agent must not change (see `ExperimentConfig.protectedPaths`).
       * Default undefined: no tampering report in shared mode. */
      protectedPaths?: string[];
 +    /** Patched (sanity evals): 'none' (default on Docker) disconnects verifier networks before grading; 'keep' opts out. */
 +    verifierNetwork?: 'none' | 'keep';
++    /** Patched (sanity evals): extra environment variables for validation (EVAL.ts) only; never exposed to the agent. */
++    verifierEnv?: Record<string, string>;
  }
  /**
   * Result from running a script.
@@ -569,23 +580,28 @@ index 7bc628eda02dbc443afd5fa14c837bfa3d9afbb6..f0208d6934e90602c224a39c0ff0178b
  /**
   * True when a path matches any of the globs, or isn't a canonical workspace
 diff --git a/dist/lib/config.js b/dist/lib/config.js
-index 5fd0f6496fe58920a3dc869c87543d02b44c55fd..6bda8da305e5e359f90e09c2a76ce9e567ba0462 100644
+index 5fd0f6496fe58920a3dc869c87543d02b44c55fd..f45893ee198efd9477e8bb1df6da2651e65a3ca5 100644
 --- a/dist/lib/config.js
 +++ b/dist/lib/config.js
-@@ -85,6 +85,8 @@ const experimentConfigSchema = z.object({
+@@ -85,6 +85,12 @@ const experimentConfigSchema = z.object({
          .optional(),
      verifier: z.enum(['shared', 'separate']).optional(),
      protectedPaths: z.array(z.string().min(1)).optional(),
 +    // Patched (sanity evals): disconnect verifier container network before grading unless 'keep'.
 +    verifierNetwork: z.enum(['none', 'keep']).optional(),
++    // Patched (sanity evals): extra environment variables for validation (EVAL.ts) only, never passed to the agent.
++    verifierEnv: z
++        .record(z.string().regex(ENV_VAR_NAME_PATTERN, 'must be a valid environment variable name'), z.string())
++        .optional(),
  });
  function isReporter(value) {
      if (value === null || typeof value !== 'object')
-@@ -146,6 +148,7 @@ export function resolveConfig(config) {
+@@ -146,6 +152,8 @@ export function resolveConfig(config) {
          agentEnv: config.agentEnv,
          verifier: config.verifier,
          protectedPaths: config.protectedPaths,
 +        verifierNetwork: config.verifierNetwork,
++        verifierEnv: config.verifierEnv,
      };
  }
  /**
@@ -605,7 +621,7 @@ index 939f66f0f25feb9c1c9b32f75e803ab694665968..66b30da283fb454d0358a14ace8b8dc6
       * Get the working directory.
       */
 diff --git a/dist/lib/docker-sandbox.js b/dist/lib/docker-sandbox.js
-index 849aed8ba6e6a9bc4e79297eea8a894df0cc021b..72d1f1bf81de15f872fb2b278bbd5d5d1dd56250 100644
+index 849aed8ba6e6a9bc4e79297eea8a894df0cc021b..a470ef25b5c90331f71668b15d6cdb9a93f076dc 100644
 --- a/dist/lib/docker-sandbox.js
 +++ b/dist/lib/docker-sandbox.js
 @@ -285,13 +285,20 @@ export class DockerSandboxManager {
@@ -662,51 +678,74 @@ index 849aed8ba6e6a9bc4e79297eea8a894df0cc021b..72d1f1bf81de15f872fb2b278bbd5d5d
      /**
       * Get the working directory.
 diff --git a/dist/lib/runner.js b/dist/lib/runner.js
-index 5f1f2e2cb0478d10199813e8f7d9b91370c9bf49..c21ea029d549cde5b9e190be3ba9aef842555464 100644
+index 5f1f2e2cb0478d10199813e8f7d9b91370c9bf49..13f5b00283aa057cb79e9cc0be87594162541ad0 100644
 --- a/dist/lib/runner.js
 +++ b/dist/lib/runner.js
-@@ -155,6 +155,7 @@ export async function runExperiment(options) {
+@@ -155,6 +155,8 @@ export async function runExperiment(options) {
                  agentEnv: config.agentEnv,
                  verifier: config.verifier,
                  protectedPaths: config.protectedPaths,
 +                verifierNetwork: config.verifierNetwork,
++                verifierEnv: config.verifierEnv,
              }),
              new Promise((_, reject) => {
                  timeoutId = setTimeout(() => {
-@@ -388,6 +389,7 @@ export async function runSingleEval(fixture, options) {
+@@ -338,7 +340,7 @@ function reporterCredentials(agent, config, apiKey) {
+     // Without a definition there is no judge to resolve; the codegen key and the
+     // agentEnv values are still known.
+     if (!agent.definition)
+-        return [apiKey, ...Object.values(config.agentEnv ?? {})];
++        return [apiKey, ...Object.values(config.agentEnv ?? {}), ...Object.values(config.verifierEnv ?? {})];
+     const modelPolicy = config.modelPolicy ?? 'agent-default';
+     const options = {
+         prompt: '',
+@@ -351,6 +353,7 @@ function reporterCredentials(agent, config, apiKey) {
+         disableBundledSkills: config.disableBundledSkills,
+         judge: config.judge,
+         agentEnv: config.agentEnv,
++        verifierEnv: config.verifierEnv,
+     };
+     return runCredentials(agent.definition, options);
+ }
+@@ -388,6 +391,8 @@ export async function runSingleEval(fixture, options) {
              agentEnv: options.agentEnv,
              verifier: options.verifier,
              protectedPaths: options.protectedPaths,
 +            verifierNetwork: options.verifierNetwork,
++            verifierEnv: options.verifierEnv,
          });
          results.push(agentResultToEvalRunData(agentResult, { o11yAgentName }));
      }
 diff --git a/dist/lib/types.d.ts b/dist/lib/types.d.ts
-index 92c15fd0e8eafd5fbd277c7d046fa941366518ca..d16c435d5add30354b3b6b26c00063debb2c422d 100644
+index 92c15fd0e8eafd5fbd277c7d046fa941366518ca..88c1b07a85f1bf407709665dde9a33b101854b96 100644
 --- a/dist/lib/types.d.ts
 +++ b/dist/lib/types.d.ts
-@@ -199,6 +199,8 @@ export interface ExperimentConfig {
+@@ -199,6 +199,10 @@ export interface ExperimentConfig {
       * @default undefined — no tampering report in shared mode.
       */
      protectedPaths?: string[];
 +    /** Patched (sanity evals): 'none' (default on Docker) disconnects verifier networks before grading; 'keep' opts out. */
 +    verifierNetwork?: 'none' | 'keep';
++    /** Patched (sanity evals): extra environment variables for validation (EVAL.ts) only; never exposed to the agent. */
++    verifierEnv?: Record<string, string>;
  }
  /**
   * Receives results as runs and experiments complete, so they can go somewhere
-@@ -286,6 +288,7 @@ export interface ResolvedExperimentConfig {
+@@ -286,6 +290,8 @@ export interface ResolvedExperimentConfig {
      agentEnv?: Record<string, string>;
      verifier?: VerifierMode;
      protectedPaths?: string[];
 +    verifierNetwork?: 'none' | 'keep';
++    verifierEnv?: Record<string, string>;
  }
  /**
   * Resolved experiment config with all defaults applied.
-@@ -316,6 +319,7 @@ export interface RunnableExperimentConfig {
+@@ -316,6 +322,8 @@ export interface RunnableExperimentConfig {
      agentEnv?: Record<string, string>;
      verifier?: VerifierMode;
      protectedPaths?: string[];
 +    verifierNetwork?: 'none' | 'keep';
++    verifierEnv?: Record<string, string>;
  }
  /**
   * Required files for a valid eval fixture.
