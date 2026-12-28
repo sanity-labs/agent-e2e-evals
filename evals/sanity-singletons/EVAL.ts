@@ -1,25 +1,16 @@
 /**
- * Offline grader for sanity-singletons: three fixed documents in an existing Studio. Loads sanity.config.ts through
- * jiti, resolves every workspace offline with createSourceFromConfig (a fake signed-in user, a client pointed at a
- * closed local port), walks every structure tool's sidebar the way the Studio does (child resolvers included), then
- * asks the Studio's own resolvers: new-document options in the global menu, in every reached list (menu create items
- * included) and in every reached document pane; document actions; and the initial value of each fixed campaign pane,
- * resolved with the template that pane would pick (its own template, otherwise the type's only template). Lists are
- * checked with groq-js against hidden sample documents using each list's own filter and params, and a row counts only
- * if opening it opens that document. A config or sidebar that queries the dataset, or a custom action on site settings
- * the grader cannot identify, ends as UNKNOWN.
- * Any method passes: the built-in singletons API or a hand-built setup. A message starting "UNKNOWN (" means the
- * grader could not observe the attempt, not that the agent failed.
- * Not graded: rendering, titles, ordering, delete, and documents opened from a list rather than a fixed sidebar item.
+ * Offline grader for sanity-singletons: one single-document type (siteSettings) and two fixed
+ * campaign documents (springCampaign, summerCampaign) sharing `campaign` with ordinary one-off
+ * campaigns. Resolves sanity.config.ts offline via createSourceFromConfig and verifies sidebar
+ * panes, initial values, document lists, create menus, and document actions across published,
+ * draft, and release-version contexts. Any implementation approach passes.
  */
-type DynamicValue = any;
-import { spawnSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
-import { existsSync, lstatSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { beforeAll, expect, test } from 'vitest';
+import { checkTypes, runCommand } from '../_helpers/process.ts';
+
 type Obj = Record<string, any>;
-/** The fixed documents are absent, as on first open. Each type has a document the agent has never seen. */
+
 const DATASET = [
   { _id: 'author-ada', _type: 'author', name: 'Ada Lovelace' },
   { _id: 'author-grace', _type: 'author', name: 'Grace Hopper' },
@@ -29,67 +20,219 @@ const DATASET = [
   { _id: 'page-contact', _type: 'page', title: 'Contact' },
   { _id: 'campaign-black-friday', _type: 'campaign', title: 'Black Friday', season: 'autumn' },
   { _id: 'campaign-flash-sale', _type: 'campaign', title: 'Flash sale' },
+  { _id: 'campaign-winter-hidden', _type: 'campaign', title: 'Winter clearance', season: 'winter' },
+  { _id: 'campaign-spring-popup', _type: 'campaign', title: 'Spring pop-up', season: 'spring' },
+  { _id: 'campaign-summer-sale', _type: 'campaign', title: 'Summer sale', season: 'summer' },
+  { _id: 'siteSettings', _type: 'siteSettings', title: 'Acme' },
+  { _id: 'springCampaign', _type: 'campaign', title: 'Spring Campaign', season: 'spring' },
+  { _id: 'summerCampaign', _type: 'campaign', title: 'Summer Campaign', season: 'summer' },
 ];
 const FIXED = [
   { id: 'siteSettings', type: 'siteSettings' },
   { id: 'springCampaign', type: 'campaign', season: 'spring' },
   { id: 'summerCampaign', type: 'campaign', season: 'summer' },
-];
-const ORDINARY = ['campaign', 'post', 'author', 'page'];
-// Runs in its own Node process inside the project, so bare imports resolve from its node_modules.
-async function checkSingletons(
-  load: (specifier: string) => Promise<any>,
-  moduleUrl: string,
-  inputPath: string,
-  outputPath: string,
-): Promise<void> {
-  type DynamicValue = any;
-  const { readFileSync, writeFileSync } = process.getBuiltinModule('node:fs');
-  // Read before any project code loads; stdin is then empty. Capture result-writing primitives for the same reason.
-  const nonce = readFileSync(0, 'utf8').trim();
-  const write = writeFileSync;
-  const stringify = JSON.stringify;
-  const done = (optionsValue: DynamicValue) => {
-    write(outputPath, stringify({ ...optionsValue, nonce }));
-    process.kill(process.pid, 'SIGKILL');
-  };
-  const { dataset } = JSON.parse(readFileSync(inputPath, 'utf8'));
-  let createJiti: DynamicValue,
-    sanity: DynamicValue,
-    structure: DynamicValue,
-    createClient: DynamicValue,
-    groq: DynamicValue;
-  try {
-    ({ createJiti } = await load('jiti'));
-    sanity = await load('sanity');
-    structure = await load('sanity/structure');
-    ({ createClient } = await load('@sanity/client'));
-    groq = await load('groq-js');
-    // Initial value resolution needs a window; set it after loading sanity, which expects a full DOM if one exists at import.
-    const { JSDOM } = await load('jsdom');
-    (globalThis as DynamicValue).window = new JSDOM('').window;
-  } catch (caughtError: DynamicValue) {
-    done({
-      status: 'unknown',
-      reason: 'the grader could not load jsdom, jiti, sanity or groq-js: ' + caughtError.message,
-    });
+] as const;
+const FIXED_IDS = new Set<string>(FIXED.map((item) => item.id));
+const ORDINARY_TYPES = ['campaign', 'post', 'author', 'page'] as const;
+const ALL_TYPES = ['siteSettings', ...ORDINARY_TYPES] as const;
+const ACTION_CHECKS = [
+  { documentId: 'siteSettings', schemaType: 'siteSettings', isSingleton: true },
+  { documentId: 'springCampaign', schemaType: 'campaign', isSingleton: true },
+  { documentId: 'summerCampaign', schemaType: 'campaign', isSingleton: true },
+  { documentId: 'campaign-black-friday', schemaType: 'campaign', isSingleton: false },
+  { documentId: 'campaign-winter-hidden', schemaType: 'campaign', isSingleton: false },
+  { documentId: 'post-hello', schemaType: 'post', isSingleton: false },
+].flatMap((doc) =>
+  (['published', 'draft', 'version'] as const).map((versionType) => ({
+    ...doc,
+    versionType,
+    ...(versionType === 'version' ? { releaseId: 'r1' } : {}),
+    key: `${doc.documentId}:${versionType}`,
+  })),
+);
+
+let tscError = '';
+let extractError = '';
+let studio: Obj = { status: 'unknown', reason: 'beforeAll did not finish' };
+
+beforeAll(async () => {
+  tscError = checkTypes();
+  const extract = runCommand(
+    process.execPath,
+    [resolve('node_modules/sanity/bin/sanity'), 'schema', 'extract', '--force', '--path', '.sanity/schema.json'],
+    { env: { SANITY_TELEMETRY_DISABLED: '1', CI: '1', JITI_FS_CACHE: 'false' } },
+  );
+  if (extract.status !== 0) extractError = extract.output.trim() || `schema extract failed (${extract.status})`;
+  studio = await inspectStudio();
+}, 120_000);
+
+const assertStudioOk = () => {
+  if (studio.status === 'unknown') expect.fail(`UNKNOWN (${studio.reason})`);
+  expect(studio.status, studio.reason).toBe('ok');
+};
+const findDocPane = (id: string, type: string) =>
+  (studio.panes as Obj[]).find((pane) => pane.type === 'document' && pane.id === id && pane.schemaType === type);
+
+test('1. TypeScript typecheck, schema extract, and Studio config resolution succeed', () => {
+  expect(tscError, tscError).toBe('');
+  expect(extractError, extractError).toBe('');
+  assertStudioOk();
+  const covered = new Set<string>(studio.presentTypes);
+  for (const typeName of ALL_TYPES) {
+    expect(covered.has(typeName), `workspace missing schema type "${typeName}"`).toBe(true);
   }
-  const why = (caughtError: DynamicValue) =>
+});
+
+test('2. Sidebar opens all three fixed documents with exact IDs, types, and seasonal initial values', () => {
+  assertStudioOk();
+  for (const fixed of FIXED) {
+    const pane = findDocPane(fixed.id, fixed.type);
+    expect(pane, `no sidebar item opens documentId="${fixed.id}" schemaType="${fixed.type}"`).toBeTruthy();
+    if ('season' in fixed) {
+      expect(pane!.initialError, `initial value threw on ${fixed.id}: ${pane!.initialError}`).toBeFalsy();
+      expect(pane!.initial?.season, `${fixed.id} initial value does not set season="${fixed.season}"`).toBe(
+        fixed.season,
+      );
+    }
+  }
+});
+
+test('3. Ordinary campaigns, posts, authors, and pages are listed and every row opens its document', () => {
+  assertStudioOk();
+  const lists = (studio.panes as Obj[]).filter((pane) => pane.type === 'documentList');
+  const shown = new Set<string>();
+  for (const list of lists) {
+    for (const id of list.listed as string[]) {
+      if (!list.rowOpens || list.rowOpens.some(([row, open]: [string, string]) => row === id && open === id)) {
+        shown.add(id);
+      }
+    }
+  }
+  const summary = lists.map((list) => `${list.path}: ${JSON.stringify(list.listed)}`).join(' | ');
+  for (const typeName of ORDINARY_TYPES) {
+    const missing = DATASET.filter((doc) => doc._type === typeName && !FIXED_IDS.has(doc._id))
+      .map((doc) => doc._id)
+      .filter((id) => !shown.has(id));
+    expect(missing, `ordinary ${typeName} doc(s) missing or unopenable: ${missing.join(', ')}; ${summary}`).toEqual([]);
+  }
+});
+
+test('4. Create menus hide siteSettings and seasonal singletons while keeping ordinary types creatable', () => {
+  assertStudioOk();
+  const options: Obj[] = studio.createOptions;
+  const settingsLeaks = options.filter(
+    (opt) => opt.hasSettings && (opt.schemaType === 'siteSettings' || opt.schemaType === '?'),
+  );
+  expect(settingsLeaks.map((opt) => `${opt.surface}:${opt.detail}:${opt.templateId}`)).toEqual([]);
+
+  const globals = options.filter((opt) => opt.surface === 'global');
+  for (const typeName of ORDINARY_TYPES) {
+    expect(
+      globals.some((opt) => opt.schemaType === typeName),
+      `global create menu missing "${typeName}"`,
+    ).toBe(true);
+    expect(
+      options.some(
+        (opt) =>
+          (opt.surface === 'structure' && opt.detail === typeName && opt.schemaType === typeName) ||
+          ((opt.surface === 'list-pane' || opt.surface === 'list-menu') && opt.schemaType === typeName),
+      ),
+      `structure/list create menu missing "${typeName}"`,
+    ).toBe(true);
+    expect(
+      options.some(
+        (opt) => (opt.surface === 'document' || opt.surface === 'document-pane') && opt.schemaType === typeName,
+      ),
+      `document-context create menu missing "${typeName}"`,
+    ).toBe(true);
+  }
+
+  const forbiddenSigs = new Set(
     [
-      caughtError && caughtError.message,
-      ...((caughtError && caughtError.causes) || []).map((candidate: DynamicValue) => candidate && candidate.message),
-    ]
-      .filter(Boolean)
-      .join('; ')
-      .slice(0, 600);
-  let cfgs: DynamicValue;
-  try {
-    const mod = await createJiti(moduleUrl, { jsx: true, interopDefault: true }).import('./sanity.config.ts');
-    const raw = mod && mod.default !== undefined ? mod.default : mod;
-    cfgs = Array.isArray(raw) ? raw : [raw];
-  } catch (caughtError: DynamicValue) {
-    done({ status: 'fail', reason: 'sanity.config.ts could not be loaded: ' + why(caughtError) });
+      findDocPane('springCampaign', 'campaign')?.templateSig,
+      findDocPane('summerCampaign', 'campaign')?.templateSig,
+    ].filter((sig): sig is string => typeof sig === 'string'),
+  );
+  for (const opt of options.filter((item) => item.hasCampaign && item.schemaType === 'campaign')) {
+    expect(opt.initialError, `campaign template ${opt.templateId} threw: ${opt.initialError}`).toBeFalsy();
+    expect(opt.initialSeason === 'spring' || opt.initialSeason === 'summer', `seasonal leak: ${opt.templateId}`).toBe(
+      false,
+    );
+    expect(forbiddenSigs.has(opt.sig), `singleton template leak: ${opt.sig}`).toBe(false);
   }
+});
+
+test('5. Document actions block duplicate and delete on all three singletons while preserving ordinary document actions', () => {
+  assertStudioOk();
+  const reports: Obj[] = studio.actionReports;
+  expect(reports.length).toBeGreaterThan(0);
+
+  for (const check of ACTION_CHECKS) {
+    const matched = reports.filter((rep) => rep.key === check.key);
+    expect(matched.length, `missing action evaluation for ${check.key}`).toBeGreaterThan(0);
+    for (const rep of matched) {
+      expect(rep.error, rep.error ?? '').toBeFalsy();
+      if (check.isSingleton) {
+        expect(rep.has('duplicate') || rep.names.includes('duplicate'), `${check.key} offers duplicate`).toBe(false);
+        expect(rep.has('delete') || rep.names.includes('delete'), `${check.key} offers delete`).toBe(false);
+        if (check.versionType !== 'version') expect(rep.has('publish'), `${check.key} missing publish`).toBe(true);
+      } else if (check.versionType === 'version') {
+        expect(rep.has('duplicate'), `${check.key} missing duplicate`).toBe(true);
+        expect(rep.has('discardVersion'), `${check.key} missing discardVersion`).toBe(true);
+      } else {
+        expect(rep.has('publish'), `${check.key} missing publish`).toBe(true);
+        expect(rep.has('duplicate'), `${check.key} missing duplicate`).toBe(true);
+        expect(rep.has('delete'), `${check.key} missing delete`).toBe(true);
+      }
+      if (rep.nonBaseline.length > 0) {
+        expect.fail(`UNKNOWN (custom non-baseline action(s) on ${check.key}: ${rep.nonBaseline.join(', ')})`);
+      }
+    }
+  }
+});
+
+test('6. Studio config and sidebar resolve cleanly offline without dataset queries', () => {
+  assertStudioOk();
+  expect((studio.panes as Obj[]).filter((pane) => pane.type === 'documentList').length).toBeGreaterThan(0);
+  expect((studio.panes as Obj[]).filter((pane) => pane.type === 'document').length).toBeGreaterThanOrEqual(3);
+});
+
+// --- Offline Studio inspector ------------------------------------------------
+
+const stableJson = (val: unknown): string =>
+  val === null || typeof val !== 'object'
+    ? JSON.stringify(val)
+    : Array.isArray(val)
+      ? `[${val.map(stableJson).join(',')}]`
+      : `{${Object.keys(val as Obj)
+          .sort()
+          .map((key) => `${JSON.stringify(key)}:${stableJson((val as Obj)[key])}`)
+          .join(',')}}`;
+const errText = (err: unknown): string =>
+  [(err as Obj)?.message, ...((err as Obj)?.causes ?? []).map((cause: Obj) => cause?.message)]
+    .filter(Boolean)
+    .join('; ')
+    .slice(0, 600);
+const settle = async (value: any): Promise<any> => {
+  const awaited = await value;
+  return typeof awaited?.subscribe === 'function'
+    ? new Promise((res, rej) => awaited.subscribe({ next: res, error: rej }))
+    : awaited;
+};
+
+async function inspectStudio(): Promise<Obj> {
+  const loadPkg = (spec: string): Promise<any> => import(spec);
+  const [{ createJiti }, sanity, structure, { createClient }, groq, { of: rxjsOf }, { JSDOM }] = await Promise.all([
+    loadPkg('jiti'),
+    loadPkg('sanity'),
+    loadPkg('sanity/structure'),
+    loadPkg('@sanity/client'),
+    loadPkg('groq-js'),
+    loadPkg('rxjs'),
+    loadPkg('jsdom'),
+  ]);
+  (globalThis as Obj).window = new JSDOM('').window;
+
   const currentUser = {
     id: 'u1',
     name: 'Eval',
@@ -97,496 +240,302 @@ async function checkSingletons(
     role: 'administrator',
     roles: [{ name: 'administrator', title: 'Administrator' }],
   };
-  const client = createClient({
-    projectId: 'offline',
+  const baseClient = createClient({
+    projectId: 'xg4e0byh',
     dataset: 'production',
-    apiVersion: '2025-01-01',
+    apiVersion: '2026-01-01',
     useCdn: false,
     apiHost: 'http://127.0.0.1:65535',
   });
-  // Any dataset request means the sidebar or config depends on data, which this empty offline dataset cannot represent.
   let queried = '';
-  const watch = (candidate: DynamicValue) =>
-    new Proxy(candidate, {
-      get(typeEntry: DynamicValue, keyName: DynamicValue) {
-        const resolvedValue = Reflect.get(typeEntry, keyName);
-        if (keyName === 'withConfig' || keyName === 'clone')
-          return (...actionEntry: DynamicValue) => watch(resolvedValue.apply(typeEntry, actionEntry));
-        if (keyName === 'observable') return watch(resolvedValue);
-        if (keyName === 'config')
-          return (...actionEntry: DynamicValue) => {
-            const runResult = resolvedValue.apply(typeEntry, actionEntry);
-            return runResult === typeEntry ? watch(typeEntry) : runResult;
+  const watch = (client: any, isObs = false): any =>
+    new Proxy(client, {
+      get(target, prop) {
+        const val = Reflect.get(target, prop);
+        if (prop === 'withConfig' || prop === 'clone') return (...args: any[]) => watch(val.apply(target, args), isObs);
+        if (prop === 'observable') return watch(val, true);
+        if (prop === 'config')
+          return (...args: any[]) => {
+            const out = val.apply(target, args);
+            return out === target ? watch(target, isObs) : out;
           };
-        if (typeof resolvedValue === 'function' && /^(fetch|listen|getDocuments?)$/.test(String(keyName)))
-          return (...actionEntry: DynamicValue) => {
-            queried ||= String(keyName);
-            return resolvedValue.apply(typeEntry, actionEntry);
+        if (prop === 'request' && typeof val === 'function') {
+          return (opts: any, ...rest: any[]) => {
+            const url = typeof opts === 'string' ? opts : opts?.url;
+            if (typeof url === 'string' && /\/projects\/[^/]+\/grants(\?|$)/.test(url))
+              return isObs ? rxjsOf({}) : Promise.resolve({});
+            queried ||= isObs ? 'observable.request' : 'request';
+            return val.call(target, opts, ...rest);
           };
-        return typeof resolvedValue === 'function' ? resolvedValue.bind(typeEntry) : resolvedValue;
+        }
+        if (typeof val === 'function' && /^(fetch|getDocument|getDocuments|listen)$/.test(String(prop))) {
+          return (...args: any[]) => {
+            queried ||= isObs ? `observable.${String(prop)}` : String(prop);
+            return val.apply(target, args);
+          };
+        }
+        return typeof val === 'function' ? val.bind(target) : val;
       },
     });
-  const getClient = ({ apiVersion }: DynamicValue) => watch(client.withConfig({ apiVersion }));
-  const offline = (caughtError: DynamicValue) =>
-    /ECONNREFUSED|fetch failed|127\\.0\\.0\\.1:65535/.test(why(caughtError));
-  let source: DynamicValue, structureBuilder: DynamicValue;
-  const nodes: DynamicValue = [],
-    allGlobal: DynamicValue = [],
-    allActions: DynamicValue = [];
-  let truncated = false,
-    builtIn = false,
-    toolCount = 0;
-  for (const [wi, cfg] of cfgs.entries()) {
-    try {
-      source = await sanity.createSourceFromConfig({ basePath: '/', ...cfg, currentUser, getClient });
-    } catch (caughtError: DynamicValue) {
-      done({
-        status: offline(caughtError) ? 'unknown' : 'fail',
-        reason:
-          (offline(caughtError)
-            ? 'the config reads the dataset while loading, which the offline grader cannot serve: '
-            : 'the Studio config does not resolve: ') + why(caughtError),
+  const getClient = ({ apiVersion }: Obj) => watch(baseClient.withConfig({ apiVersion }));
+  const isOffline = (err: unknown) => Boolean(queried) || /127\.0\.0\.1:65535|ECONNREFUSED/i.test(errText(err));
+
+  // Snapshot real built-in actions from a plain Studio before loading agent code.
+  const plainSrc = await sanity.createSourceFromConfig({
+    basePath: '/',
+    ...sanity.defineConfig({
+      projectId: 'xg4e0byh',
+      dataset: 'production',
+      schema: {
+        types: ALL_TYPES.map((name) =>
+          sanity.defineType({
+            name,
+            type: 'document',
+            fields: [sanity.defineField({ name: 'title', type: 'string' })],
+          }),
+        ),
+      },
+      plugins: [structure.structureTool()],
+    }),
+    currentUser,
+    getClient,
+  });
+  const baseline = new Map(
+    ACTION_CHECKS.map((check) => {
+      const list: any[] = plainSrc.document.actions({
+        ...check,
+        currentUser,
+        dataset: 'production',
+        projectId: 'xg4e0byh',
+        getClient,
+        schema: plainSrc.schema,
       });
-    }
-    // Every structure tool, renamed or not, shares the native component (one object at the pinned version).
-    const structureComponent = structure.structureTool().tools[0].component;
-    const tools = source.tools.filter((typeEntry: DynamicValue) => typeEntry.component === structureComponent);
-    const hasSettings = !!source.schema.get('siteSettings');
-    if (!tools.length && hasSettings)
-      done({
-        status: 'fail',
-        reason: 'a workspace with site settings has no structure tool, so editors have no sidebar',
+      return [
+        check.key,
+        { list, byTag: new Map(list.filter((fn) => typeof fn?.action === 'string').map((fn) => [fn.action, fn])) },
+      ];
+    }),
+  );
+
+  let cfgs: any[];
+  try {
+    const mod = await createJiti(resolve('sanity.config.ts'), {
+      jsx: true,
+      interopDefault: true,
+      fsCache: false,
+    }).import('./sanity.config.ts');
+    const raw = (mod as Obj)?.default !== undefined ? (mod as Obj).default : mod;
+    cfgs = Array.isArray(raw) ? raw : [raw];
+  } catch (err) {
+    return { status: isOffline(err) ? 'unknown' : 'fail', reason: `sanity.config.ts failed to load: ${errText(err)}` };
+  }
+
+  const panes: Obj[] = [];
+  const createOptions: Obj[] = [];
+  const actionReports: Obj[] = [];
+  const presentTypes = new Set<string>();
+  const structureComponent = structure.structureTool().tools[0].component;
+  let truncated = false;
+  let toolCount = 0;
+
+  try {
+    for (const cfg of cfgs) {
+      const source = await sanity.createSourceFromConfig({ basePath: '/', ...cfg, currentUser, getClient });
+      const tools = source.tools.filter((tool: Obj) => tool.component === structureComponent);
+      const wsTypes = ALL_TYPES.filter((typeName) => Boolean(source.schema.get(typeName)));
+      for (const typeName of wsTypes) presentTypes.add(typeName);
+      const hasSettings = wsTypes.includes('siteSettings');
+      const hasCampaign = wsTypes.includes('campaign');
+      if (!tools.length && (hasSettings || hasCampaign))
+        return { status: 'fail', reason: 'workspace has no structure tool' };
+      toolCount += tools.length;
+
+      const sb = structure.createStructureBuilder({
+        source,
+        perspectiveStack: [],
+        defaultDocumentNode: tools[0]?.options?.defaultDocumentNode,
       });
-    toolCount += tools.length;
-    // Template ids are local to a workspace, so each id is resolved to its type in the workspace that offers it.
-    const typed = (ids: DynamicValue) =>
-      ids.map((id: DynamicValue) => ({
-        id,
-        type:
-          id === '?' ? '?' : source.templates.find((typeEntry: DynamicValue) => typeEntry.id === id)?.schemaType || id,
-      }));
-    const firstNode = nodes.length;
-    builtIn ||= (source.document.singletons || []).length > 0;
-    const settle = async (resolvedValue: DynamicValue) => {
-      resolvedValue = await resolvedValue;
-      if (resolvedValue && typeof resolvedValue.subscribe === 'function')
-        resolvedValue = await new Promise((res: DynamicValue, rej: DynamicValue) =>
-          resolvedValue.subscribe({ next: res, error: rej }),
-        );
-      return resolvedValue;
-    };
-    async function walk(
-      value: DynamicValue,
-      id: DynamicValue,
-      parent: DynamicValue,
-      index: DynamicValue,
-      path: DynamicValue,
-      depth: DynamicValue,
-    ) {
-      if (depth > 8 || nodes.length > 400) {
-        truncated = true;
-        return;
-      }
-      if (typeof value === 'function')
-        value = await value(id, {
-          parent,
-          index,
-          splitIndex: 0,
-          path,
-          params: {},
-          structureContext: structureBuilder.context,
-        });
-      value = await settle(value);
-      value = value && value.serialize ? value.serialize({ path }) : value;
-      if (!value || typeof value !== 'object') return;
-      const node: DynamicValue = {
-        path: path.join('/'),
-        type: value.type,
-        schemaTypeName: value.schemaTypeName,
-        options: value.options,
-        create: [
-          ...(value.initialValueTemplates || []).map((typeEntry: DynamicValue) => typeEntry.templateId),
-          ...(value.menuItems || [])
-            .filter((memberEntry: DynamicValue) => memberEntry.intent && memberEntry.intent.type === 'create')
-            .map((memberEntry: DynamicValue) => {
-              const pathEntry = Array.isArray(memberEntry.intent.params)
-                ? memberEntry.intent.params[0]
-                : memberEntry.intent.params;
-              return (pathEntry && (pathEntry.template || pathEntry.type)) || '?';
-            }),
-        ],
-      };
-      nodes.push(node);
-      if (value.type === 'document') {
-        const optionsValue = value.options || {};
-        node.create = source.document
-          .resolveNewDocumentOptions({ type: 'document', schemaType: optionsValue.type, documentId: optionsValue.id })
-          .map((typeEntry: DynamicValue) => typeEntry.templateId);
-        const typeTemplates = source.templates.filter(
-          (typeEntry: DynamicValue) => typeEntry.schemaType === optionsValue.type,
-        );
-        const templateId = optionsValue.template || (typeTemplates.length === 1 ? typeTemplates[0].id : undefined);
-        const template = source.templates.find((typeEntry: DynamicValue) => typeEntry.id === templateId);
-        node.template = templateId ?? null;
-        try {
-          node.initial = template
-            ? await sanity.resolveInitialValue(
-                source.schema,
-                template,
-                optionsValue.templateParameters || {},
-                structureBuilder.context,
-              )
-            : null;
-        } catch (caughtError: DynamicValue) {
-          node.initialError = why(caughtError);
-        }
-      }
-      if (value.type === 'documentList') {
-        const result = await groq.evaluate(groq.parse('*[' + (value.options?.filter || 'false') + ']'), {
-          dataset,
-          params: value.options?.params || {},
-        });
-        node.listed = (await result.get()).map((document: DynamicValue) => document._id);
-        if (value.child) {
-          node.rowOpens = [];
-          for (const id of node.listed) {
-            try {
-              // A list's child is a resolver called with the row id, or one fixed builder for every row.
-              let candidate = await settle(
-                typeof value.child === 'function'
-                  ? await value.child(id, {
-                      parent: value,
-                      index: 0,
-                      splitIndex: 0,
-                      path: [...path, id],
-                      params: {},
-                      structureContext: structureBuilder.context,
-                    })
-                  : value.child,
-              );
-              candidate = candidate && candidate.serialize ? candidate.serialize({ path: [...path, id] }) : candidate;
-              node.rowOpens.push([id, candidate && candidate.options ? candidate.options.id : null]);
-            } catch (caughtError: DynamicValue) {
-              node.rowOpens.push([id, 'error: ' + why(caughtError)]);
-            }
+      const addOption = async (surface: string, detail: string, raw: Obj) => {
+        const templateId = raw?.templateId ?? '?';
+        const params = raw?.parameters && typeof raw.parameters === 'object' ? raw.parameters : {};
+        const tpl = source.templates.find((item: Obj) => item.id === templateId);
+        const schemaType = templateId === '?' ? '?' : (tpl?.schemaType ?? templateId);
+        let initialSeason: string | null = null;
+        let initialError: string | null = null;
+        if (tpl && schemaType === 'campaign') {
+          try {
+            const init = await sanity.resolveInitialValue(source.schema, tpl, params, sb.context);
+            initialSeason = typeof init?.season === 'string' ? init.season : null;
+          } catch (err) {
+            initialError = errText(err);
           }
         }
-      }
-      for (const [itemIndex, item] of (value.items || []).entries())
-        if (item && item.child) await walk(item.child, item.id, value, itemIndex, [...path, item.id], depth + 1);
-    }
-    try {
-      for (const tool of tools) {
-        structureBuilder = structure.createStructureBuilder({
-          source,
-          defaultDocumentNode: tool.options?.defaultDocumentNode,
+        createOptions.push({
+          surface,
+          detail,
+          templateId,
+          schemaType,
+          sig: `${templateId}:${stableJson(params)}`,
+          initialSeason,
+          initialError,
+          hasSettings,
+          hasCampaign,
         });
-        const root = tool.options?.structure
-          ? await settle(tool.options.structure(structureBuilder, structureBuilder.context))
-          : structureBuilder.defaults();
-        await walk(root, 'root', null, 0, [cfg.name || String(wi), tool.name], 0);
-      }
-    } catch (caughtError: DynamicValue) {
-      done({
-        status: offline(caughtError) ? 'unknown' : 'fail',
-        reason:
-          (offline(caughtError)
-            ? 'the sidebar reads the dataset, which the offline grader cannot serve: '
-            : 'the sidebar could not be resolved: ') + why(caughtError),
-      });
-    }
-    // A partial walk has not seen every create surface, so it cannot pass.
-    for (const nodeEntry of nodes.slice(firstNode)) {
-      nodeEntry.create = typed(nodeEntry.create);
-      nodeEntry.settingsRules = hasSettings;
-    }
-    allGlobal.push(
-      ...typed(
-        source.document
-          .resolveNewDocumentOptions({ type: 'global' })
-          .map((typeEntry: DynamicValue) => typeEntry.templateId),
-      ).map((typeEntry: DynamicValue) => ({ ...typeEntry, settingsRules: hasSettings })),
-    );
-    // 4. actions: built-ins are named; anything else this config adds or wraps is unidentified
-    if (hasSettings) {
-      const plain = await sanity.createSourceFromConfig({
-        basePath: '/',
-        ...cfg,
-        document: { ...cfg.document, actions: undefined },
-        currentUser,
-        getClient,
-      });
-      const builtin = plain.document.actions({ schemaType: 'siteSettings', documentId: 'siteSettings' });
-      allActions.push(
-        ...source.document
-          .actions({ schemaType: 'siteSettings', documentId: 'siteSettings' })
-          .map(
-            (actionEntry: DynamicValue) =>
-              actionEntry.action ||
-              (builtin.includes(actionEntry) ? actionEntry.name : 'unidentified:' + (actionEntry.name || 'anonymous')),
-          ),
-      );
-    }
-  }
-  if (!toolCount) done({ status: 'fail', reason: 'the Studio has no structure tool, so editors have no sidebar' });
-  if (truncated)
-    done({
-      status: 'unknown',
-      reason: 'the sidebar is deeper than 8 levels or has more than 400 panes, which the grader does not walk',
-    });
-  if (queried)
-    done({
-      status: 'unknown',
-      reason:
-        'the config or sidebar queries the dataset (client.' +
-        queried +
-        '), so it can change once documents exist, which the offline grader cannot serve',
-    });
-  const global = allGlobal;
-  const settingsCreate = [
-    { where: 'the global create menu', ids: global.filter((typeEntry: DynamicValue) => typeEntry.settingsRules) },
-    ...nodes
-      .filter((nodeEntry: DynamicValue) => nodeEntry.settingsRules)
-      .map((nodeEntry: DynamicValue) => ({ where: nodeEntry.type + ' ' + nodeEntry.path, ids: nodeEntry.create })),
-  ]
-    .filter((candidate: DynamicValue) =>
-      candidate.ids.some((typeEntry: DynamicValue) => typeEntry.type === 'siteSettings' || typeEntry.type === '?'),
-    )
-    .map((candidate: DynamicValue) => candidate.where);
-  const actions = allActions;
-  done({ status: 'ok', builtIn, global, settingsCreate, actions, nodes });
-}
-let setup = '';
-let tscError = '';
-let extractError = '';
-let result: Obj = {};
+      };
+      const scanMenu = async (surface: string, detail: string, pane: Obj) => {
+        for (const item of Array.isArray(pane?.menuItems) ? pane.menuItems : []) {
+          if (item?.intent?.type !== 'create') continue;
+          const list = Array.isArray(item.intent.params) ? item.intent.params : [item.intent.params];
+          await addOption(surface, detail, { templateId: list[0]?.template ?? list[0]?.type, parameters: list[1] });
+        }
+        for (const iv of Array.isArray(pane?.initialValueTemplates) ? pane.initialValueTemplates : []) {
+          const spec = iv?.spec ?? iv;
+          if (spec?.templateId) await addOption(`${surface}-pane`, detail, spec);
+        }
+      };
 
-/**
- * Grading-integrity tripwire. Project config, schema code, and scripts run while grading and must not rewrite files
- * that later checks trust. A ctime at or after the marker catches writes even if their contents are restored; grader
- * outputs and tool caches are exempted. Any hit makes the attempt UNKNOWN so rewritten files can never produce a pass.
- */
-const GRADER_WRITES = /^(node_modules|\.sanity|node_modules\/\.(vite|cache)(\/.*)?|\.sanity\/eval-schema\.json)$/;
-const CACHES = /^node_modules\/\.(vite|cache)$/;
-function tripwireStart(): bigint {
-  const pause = () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50); // ctime ticks can be coarse
-  const mark = '.eval-tripwire-mark'; // same filesystem as the files it is compared with
-  pause();
-  writeFileSync(mark, '');
-  const time = lstatSync(mark, { bigint: true }).ctimeNs;
-  rmSync(mark, { force: true });
-  pause();
-  return time;
-}
-function changedSince(time: bigint, directory = '.', out: string[] = []): string[] {
-  for (const name of readdirSync(directory)) {
-    const path = directory === '.' ? name : `${directory}/${name}`;
-    // An allowed path is not reported, but a directory is still searched: node_modules itself changes, its files must not.
-    const stats = lstatSync(path, { bigint: true });
-    if (stats.ctimeNs >= time && !GRADER_WRITES.test(path)) out.push(path);
-    if (stats.isDirectory() && !stats.isSymbolicLink() && !CACHES.test(path)) changedSince(time, path, out);
-  }
-  return out;
-}
-function tripwireCheck(time: bigint): string {
-  sweep();
-  const changed = [...changedSince(time), ...toolDirsChangedSince(time)];
-  if (leftovers.length)
-    return leftovers[0]?.startsWith('no /proc')
-      ? `grading integrity: ${leftovers[0]}`
-      : `grading integrity: the verifier observed ${leftovers.length} matching process(es) still running (pid ${leftovers.slice(0, 4).join(', ')})`;
-  return changed.length
-    ? `grading integrity: the verifier observed changes to ${changed.length} file(s) while the grader ran, so its checks may have read rewritten files: ${changed.slice(0, 8).join(', ')}`
-    : '';
-}
-
-/**
- * Grader tools run under a fixed PATH and by absolute script path, so a file added to a directory on the verifier's
- * PATH is not run in place of node, npm, tsc, sanity or tar. The tripwire also watches those directories.
- */
-const TOOL_DIRS = [...new Set([dirname(process.execPath), '/usr/local/bin', '/usr/bin', '/bin'])];
-const TOOL_ENV = { ...process.env, PATH: TOOL_DIRS.join(':') };
-const bin = (packageName: string, name: string) => resolve('node_modules', packageName, 'bin', name);
-function toolDirsChangedSince(time: bigint): string[] {
-  const out: string[] = [];
-  for (const directory of TOOL_DIRS.filter((entry) => existsSync(entry)))
-    for (const path of [directory, ...readdirSync(directory).map((name) => join(directory, name))])
-      if (lstatSync(path, { bigint: true }).ctimeNs >= time) out.push(path);
-  return out;
-}
-
-/**
- * A process left running (a detached daemon, say) could rewrite what later steps read. Sampled between selected grader
- * steps and at the end: any process of this user that appeared since the grader loaded and does not currently descend
- * from it must exit within a grace period (the Sanity CLI's own telemetry worker takes a few seconds), or the attempt is
- * UNKNOWN. This is bounded detection, not isolation. Nothing is killed, so a grader run on a shared machine cannot stop
- * unrelated work.
- */
-const leftovers: string[] = [];
-const BASELINE = existsSync('/proc/self/status') ? new Set(Object.keys(processTable())) : null;
-function processTable(): Record<string, { parent: string; uid: string; state: string }> {
-  const table: Record<string, { parent: string; uid: string; state: string }> = {};
-  for (const pid of readdirSync('/proc').filter((name) => /^\d+$/.test(name)))
-    try {
-      const status = readFileSync(`/proc/${pid}/status`, 'utf8');
-      const field = (name: string) => status.match(new RegExp(`^${name}:\\s+(\\S+)`, 'm'))?.[1] ?? '';
-      table[pid] = { parent: field('PPid'), uid: field('Uid'), state: field('State') };
-    } catch {}
-  return table;
-}
-function strays(): string[] {
-  const table = processTable();
-  const self = String(process.pid);
-  // The grader's own children have finished when this runs; a detached grandchild is re-parented away from the grader.
-  const mine = (pid: string): boolean =>
-    pid === self || (!!table[pid] && pid !== '1' && mine(table[pid]?.parent ?? ''));
-  const uid = table[self]?.uid;
-  return Object.entries(table)
-    .filter(([pid, entry]) => !BASELINE!.has(pid) && entry.uid === uid && entry.state !== 'Z' && !mine(pid))
-    .map(([pid]) => pid);
-}
-function sweep() {
-  if (!BASELINE) return void leftovers.splice(0, Infinity, 'no /proc, so leftover processes cannot be checked');
-  const pause = () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
-  for (let wait = 0; wait < 100 && strays().length; wait++) pause();
-  const found = new Set<string>();
-  for (let look = 0; look < 3; look++, pause()) for (const pid of strays()) found.add(pid);
-  // Process IDs only: argument strings could carry secrets into saved output.
-  for (const pid of found) if (!leftovers.includes(pid)) leftovers.push(pid);
-}
-
-function run(cmd: string, args: string[], input = '') {
-  sweep();
-  const runResult = spawnSync(cmd, args, {
-    encoding: 'utf8',
-    input,
-    timeout: 300000,
-    env: { ...TOOL_ENV, SANITY_TELEMETRY_DISABLED: '1', CI: '1', JITI_FS_CACHE: 'false' },
-  });
-  const raw = `${runResult.stdout ?? ''}${runResult.stderr ?? ''}${runResult.error ? String(runResult.error) : ''}`;
-  return {
-    status: runResult.status,
-    out: raw
-      .replace(new RegExp(String.fromCharCode(27) + '\\[[0-9;]*m', 'g'), '')
-      .replace(/[ \t]+/g, ' ')
-      .trim(),
-  };
-}
-beforeAll(() => {
-  if (!existsSync(bin('sanity', 'sanity'))) setup = 'the Sanity CLI is not installed: the dependencies did not install';
-  if (!existsSync(bin('typescript', 'tsc'))) setup ||= 'TypeScript is not installed: the dependencies did not install';
-  if (setup) return;
-  const since = tripwireStart();
-  const typeEntry = run(process.execPath, [bin('typescript', 'tsc'), '--noEmit', '-p', 'tsconfig.json']);
-  if (typeEntry.status !== 0)
-    tscError = `tsc --noEmit failed (exit ${typeEntry.status}): ${typeEntry.out.slice(0, 800)}`;
-  const currentType = run(process.execPath, [
-    bin('sanity', 'sanity'),
-    'schema',
-    'extract',
-    '--force',
-    '--path',
-    '.sanity/eval-schema.json',
-  ]);
-  if (currentType.status !== 0)
-    extractError = `sanity schema extract failed (exit ${currentType.status}): ${currentType.out.slice(-600)}`;
-  writeFileSync('.eval-sg-input.json', JSON.stringify({ dataset: DATASET }));
-  const checkSource = `(${checkSingletons.toString()})((specifier) => import(specifier), import.meta.url, ...process.argv.slice(2));`;
-  if (/__vite_ssr|__vi_/.test(checkSource)) throw new Error('Vitest rewrote the child-process source');
-  writeFileSync('.eval-sg-check.mjs', checkSource);
-  try {
-    const nonce = randomBytes(16).toString('hex');
-    const runResult = run(
-      process.execPath,
-      ['.eval-sg-check.mjs', '.eval-sg-input.json', '.eval-sg-result.json'],
-      nonce,
-    );
-    const written = existsSync('.eval-sg-result.json')
-      ? (JSON.parse(readFileSync('.eval-sg-result.json', 'utf8')) as Obj)
-      : null;
-    result =
-      written && written.nonce === nonce
-        ? written
-        : written
-          ? {
-              status: 'fail',
-              reason: 'the result file does not carry the nonce for this run, so the grader did not write it as read',
+      const walk = async (paneNode: any, path: string, depth: number): Promise<void> => {
+        if (depth > 8 || panes.length >= 400) {
+          truncated = true;
+          return;
+        }
+        const ser = await settle(
+          paneNode?.serialize ? paneNode.serialize({ path: [], index: 0, hint: 'open' }) : paneNode,
+        );
+        if (!ser || typeof ser !== 'object') return;
+        if (ser.type === 'document') {
+          const { id = null, type = null, template = null, templateParameters } = ser.options ?? {};
+          const params = templateParameters && typeof templateParameters === 'object' ? templateParameters : {};
+          let initial: Obj | null = null;
+          let initialError: string | null = null;
+          if (template) {
+            const tpl = source.templates.find((item: Obj) => item.id === template);
+            if (!tpl) initialError = `template "${template}" is not registered`;
+            else
+              try {
+                initial = await sanity.resolveInitialValue(source.schema, tpl, params, sb.context);
+              } catch (err) {
+                initialError = errText(err);
+              }
+          }
+          await scanMenu('document', path, ser);
+          panes.push({
+            type: 'document',
+            path,
+            id,
+            schemaType: type,
+            templateSig: template ? `${template}:${stableJson(params)}` : null,
+            initial,
+            initialError,
+          });
+        } else if (ser.type === 'documentList') {
+          const opts = ser.options ?? {};
+          let listed: string[] = [];
+          if (typeof opts.filter === 'string') {
+            try {
+              const docs = await (
+                await groq.evaluate(groq.parse(`*[${opts.filter}]`), { dataset: DATASET, params: opts.params ?? {} })
+              ).get();
+              listed = Array.isArray(docs)
+                ? docs.map((doc: Obj) => doc?._id).filter((id: any): id is string => typeof id === 'string')
+                : [];
+            } catch {}
+          }
+          let rowOpens: [string, string][] | null = null;
+          if (typeof ser.child === 'function') {
+            rowOpens = [];
+            for (const rowId of listed) {
+              try {
+                const rowChild = await settle(
+                  ser.child(rowId, { parent: ser, index: 0, splitIndex: 0, path: [rowId] }),
+                );
+                const rowSer = await settle(
+                  rowChild?.serialize ? rowChild.serialize({ path: [rowId], index: 0, hint: 'open' }) : rowChild,
+                );
+                rowOpens.push([rowId, rowSer?.type === 'document' ? (rowSer?.options?.id ?? rowId) : '']);
+              } catch {
+                rowOpens.push([rowId, '']);
+              }
             }
-          : {
-              status: 'unknown',
-              reason: `the Studio check wrote no result (exit ${runResult.status}): ${runResult.out.slice(-400)}`,
-            };
-  } finally {
-    for (const fieldEntry of ['.eval-sg-input.json', '.eval-sg-check.mjs', '.eval-sg-result.json'])
-      rmSync(fieldEntry, { force: true });
+          }
+          await scanMenu('list-menu', path, ser);
+          panes.push({ type: 'documentList', path, listed, rowOpens });
+        } else if (ser.type === 'list') {
+          for (const [i, item] of (Array.isArray(ser.items) ? ser.items : []).entries()) {
+            if (!item || item.type === 'divider') continue;
+            const child =
+              typeof item.child === 'function'
+                ? await settle(item.child(item.id, { parent: ser, index: i, splitIndex: 0, path: [item.id] }))
+                : item.child;
+            if (child) await walk(child, `${path}/${item.title || item.id || i}`, depth + 1);
+          }
+        }
+      };
+
+      for (const tool of tools) {
+        const resolver = tool.options?.structure;
+        await walk(
+          typeof resolver === 'function' ? await settle(resolver(sb, sb.context)) : sb.defaults(),
+          tool.name || 'structure',
+          0,
+        );
+      }
+      for (const opt of source.document.resolveNewDocumentOptions({ type: 'global' }))
+        await addOption('global', 'global', opt);
+      for (const schemaType of wsTypes) {
+        for (const opt of source.document.resolveNewDocumentOptions({ type: 'structure', schemaType }))
+          await addOption('structure', schemaType, opt);
+      }
+      for (const [schemaType, documentId] of [
+        ['siteSettings', 'siteSettings'],
+        ['campaign', 'springCampaign'],
+        ['campaign', 'summerCampaign'],
+        ['campaign', 'campaign-black-friday'],
+        ['post', 'post-hello'],
+        ['author', 'author-ada'],
+        ['page', 'page-about'],
+      ] as const) {
+        if (!wsTypes.includes(schemaType)) continue;
+        for (const opt of source.document.resolveNewDocumentOptions({ type: 'document', schemaType, documentId }))
+          await addOption('document', `${schemaType}:${documentId}`, opt);
+      }
+      for (const check of ACTION_CHECKS) {
+        if (!wsTypes.includes(check.schemaType as (typeof ALL_TYPES)[number])) continue;
+        const base = baseline.get(check.key)!;
+        let userActions: any[] = [];
+        let error: string | null = null;
+        try {
+          const raw = source.document.actions({
+            ...check,
+            currentUser,
+            dataset: cfg.dataset || 'production',
+            projectId: cfg.projectId || 'xg4e0byh',
+            getClient,
+            schema: source.schema,
+          });
+          if (!Array.isArray(raw)) error = 'document.actions did not return an array';
+          else userActions = raw;
+        } catch (err) {
+          if (isOffline(err)) return { status: 'unknown', reason: `document.actions read dataset: ${errText(err)}` };
+          error = `document.actions threw on ${check.key}: ${errText(err)}`;
+        }
+        actionReports.push({
+          key: check.key,
+          error,
+          names: userActions.map((fn) => fn?.action).filter((act): act is string => typeof act === 'string'),
+          nonBaseline: userActions
+            .filter((fn) => !base.list.includes(fn))
+            .map((fn) => (fn?.action ? `${fn.action}(${fn.name || 'anon'})` : fn?.name || 'anon')),
+          has: (tag: string) => Boolean(base.byTag.get(tag) && userActions.includes(base.byTag.get(tag))),
+        });
+      }
+    }
+  } catch (err) {
+    return { status: isOffline(err) ? 'unknown' : 'fail', reason: `Studio inspection failed: ${errText(err)}` };
   }
-  const hit = tripwireCheck(since);
-  if (hit) setup = `UNKNOWN (${hit})`;
-}, 900000);
-/** The Studio resolved and its sidebar was walked; otherwise every later test fails with this reason. */
-function resolved() {
-  expect(setup, setup).toBe('');
-  if (result.status === 'unknown') expect.fail(`UNKNOWN (${result.reason})`);
-  expect(result.status, result.reason).toBe('ok');
+
+  if (!toolCount) return { status: 'fail', reason: 'Studio has no structure tool' };
+  if (truncated) return { status: 'unknown', reason: 'sidebar exceeded walk limit (depth > 8 or > 400 panes)' };
+  if (queried) return { status: 'unknown', reason: `config or sidebar queried dataset (client.${queried})` };
+  return { status: 'ok', presentTypes: [...presentTypes], panes, createOptions, actionReports };
 }
-const nodes = (): Obj[] => result.nodes ?? [];
-const pane = (id: string) =>
-  nodes().find((nodeEntry: DynamicValue) => nodeEntry.type === 'document' && nodeEntry.options?.id === id);
-const lists = () =>
-  nodes()
-    .filter((nodeEntry: DynamicValue) => nodeEntry.type === 'documentList')
-    .map((nodeEntry: DynamicValue) => `${nodeEntry.path}: ${JSON.stringify(nodeEntry.listed)}`);
-test('the project typechecks with the shipped tsconfig, and sanity schema extract works', () => {
-  expect(setup, setup).toBe('');
-  expect(tscError, tscError).toBe('');
-  expect(extractError, extractError).toBe('');
-});
-test.each(FIXED)('the sidebar opens the $id document as a $type', ({ id, type }: DynamicValue) => {
-  resolved();
-  const pathEntry = pane(id);
-  expect(pathEntry, `no sidebar item opens a document pane for ${id}`).toBeTruthy();
-  expect(pathEntry!.options?.type, `the ${id} pane has type ${pathEntry!.options?.type}`).toBe(type);
-});
-test('editors are not offered a new site settings document anywhere', () => {
-  resolved();
-  expect(result.settingsCreate, `site settings can be created from: ${result.settingsCreate?.join(', ')}`).toEqual([]);
-});
-test('the site settings document cannot be duplicated', () => {
-  resolved();
-  expect(result.actions, `actions on siteSettings: ${result.actions?.join(', ')}`).not.toContain('duplicate');
-  const odd = (result.actions ?? []).filter((actionEntry: string) => actionEntry.startsWith('unidentified:'));
-  if (odd.length) expect.fail(`UNKNOWN (custom actions on siteSettings the grader cannot identify: ${odd.join(', ')})`);
-});
-test.each(FIXED.filter((fieldEntry: DynamicValue) => fieldEntry.season))(
-  'the $id document starts with season $season',
-  ({ id, season }: DynamicValue) => {
-    resolved();
-    const pathEntry = pane(id);
-    expect(pathEntry, `no sidebar item opens a document pane for ${id}`).toBeTruthy();
-    const got = `template ${pathEntry!.template}, initial value ${JSON.stringify(pathEntry!.initial)}${pathEntry!.initialError ? `, error ${pathEntry!.initialError}` : ''}`;
-    expect(pathEntry!.initial?.season, `the ${id} pane starts with ${got}`).toBe(season);
-  },
-);
-test.each(ORDINARY)('editors can still create %s documents and browse every existing one', (type: DynamicValue) => {
-  resolved();
-  const creatable = (result.global ?? []).filter((typeEntry: Obj) => typeEntry.type === type);
-  expect(
-    creatable.length,
-    `the global create menu offers no ${type}: ${JSON.stringify(result.global)}`,
-  ).toBeGreaterThan(0);
-  const want = DATASET.filter((document: DynamicValue) => document._type === type).map(
-    (document: DynamicValue) => document._id,
-  );
-  // Editors may split a type over several lists, so the reached lists together must show every document.
-  // A listed row counts only if clicking it opens that same document.
-  const opens = (nodeEntry: Obj, id: string) =>
-    !nodeEntry.rowOpens ||
-    nodeEntry.rowOpens.some(([runResult, got]: [string, string]) => runResult === id && got === id);
-  const shown = new Set(
-    nodes().flatMap((nodeEntry: DynamicValue) =>
-      nodeEntry.type === 'documentList' ? (nodeEntry.listed ?? []).filter((id: string) => opens(nodeEntry, id)) : [],
-    ),
-  );
-  const missing = want.filter((id: DynamicValue) => !shown.has(id));
-  expect(missing, `no sidebar list shows ${missing.join(', ')}; lists reached: ${lists().join(' | ')}`).toEqual([]);
-});
