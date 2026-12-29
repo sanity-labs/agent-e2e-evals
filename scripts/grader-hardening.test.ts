@@ -437,6 +437,7 @@ describe('verifier network isolation and shared helpers', () => {
     expect(paths).toContain('package.json');
     expect(paths).toContain('process.ts');
     expect(paths).toContain('sanity-standin.ts');
+    expect(paths).toContain('sanity-dataset.ts');
     expect(paths.some((filePath: string) => filePath.endsWith('.test.ts'))).toBe(false);
   });
 
@@ -530,5 +531,31 @@ describe('verifier network isolation and shared helpers', () => {
       },
     });
     expect(disconnected).toEqual([{ name: 'bridge', opts: { Container: 'cid-test', Force: true } }]);
+  });
+
+  it('passes verifierEnv only to validate(), redacts its values, and never injects it into the agent runEnv', () => {
+    const src = readFileSync(join(agents, 'plugin/orchestrator.js'), 'utf8');
+    expect(src).toContain(
+      'const validationEnv = { ...options.verifierEnv, ...(fixtureUsesJudge(testFiles) ? judgeRuntime.authEnv : {}), ...workspaceEnv };',
+    );
+    expect(src).toContain('const runEnv = { ...options.agentEnv, ...def.authEnv(options), ...neutralWorkspace.env };');
+
+    const resolved = resolveConfig({
+      agent: 'claude-code',
+      model: 'opus',
+      verifier: 'separate',
+      verifierNetwork: 'keep',
+      verifierEnv: { SANITY_EVAL_PROJECT_ID: 'proj1234', SANITY_EVAL_DEV_TOKEN: 'sk-secret-dev' },
+    });
+    expect(resolved.verifierEnv).toEqual({
+      SANITY_EVAL_PROJECT_ID: 'proj1234',
+      SANITY_EVAL_DEV_TOKEN: 'sk-secret-dev',
+    });
+
+    const creds = orchestrator.runCredentials(
+      { authEnv: () => ({}) },
+      { apiKey: 'sk-openrouter', verifierEnv: { SANITY_EVAL_DEV_TOKEN: 'sk-secret-dev' } },
+    );
+    expect(creds).toContain('sk-secret-dev');
   });
 });
