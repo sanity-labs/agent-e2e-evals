@@ -25,6 +25,7 @@ import {
   type ExperimentConfig,
 } from '@vercel/agent-eval';
 import pLimit from 'p-limit';
+import { SANITY_EVAL_ENV_KEYS } from '../evals/_helpers/sanity-dataset.ts';
 import { createPreDeadlineSnapshot } from '../experiments/lib/pre-deadline-snapshot.ts';
 import { scrubSecrets } from '../experiments/lib/redact-secrets.ts';
 import { SKILLS_REF } from '../experiments/lib/sanity-skills-setup.ts';
@@ -114,6 +115,34 @@ const DRAFTPREVIEW = {
   ...ASTRO,
   protectedPaths: [...ASTRO.protectedPaths, '**/{vite,postcss}.config.*', '**/.postcssrc*'],
 };
+const CONTENT_RELEASES: TaskOptions = {
+  ...FUNCTION,
+  protectedPaths: ['!src/**', 'src/types.ts'],
+  verifierNetwork: 'keep',
+  verifierEnvKeys: SANITY_EVAL_ENV_KEYS,
+};
+
+export type TaskOptions = Pick<Partial<ExperimentConfig>, 'copyFiles' | 'protectedPaths' | 'verifierNetwork'> & {
+  /** Host env var names forwarded to the verifier (EVAL.ts) only — never the agent sandbox. */
+  verifierEnvKeys?: readonly string[];
+};
+
+/** Resolve per-eval options, picking any declared verifier-only env vars from the host environment. */
+export function resolveTaskOptions(
+  evalName: string,
+  env: NodeJS.ProcessEnv = process.env,
+): Pick<Partial<ExperimentConfig>, 'copyFiles' | 'protectedPaths' | 'verifierNetwork' | 'verifierEnv'> {
+  const entry = TASK_OPTIONS[evalName];
+  if (!entry) return {};
+  const { verifierEnvKeys, ...rest } = entry;
+  if (!verifierEnvKeys?.length) return rest;
+  const verifierEnv: Record<string, string> = {};
+  for (const key of verifierEnvKeys) {
+    const value = env[key]?.trim();
+    if (value) verifierEnv[key] = value;
+  }
+  return Object.keys(verifierEnv).length > 0 ? { ...rest, verifierEnv } : rest;
+}
 
 export type TaskOptions = Pick<Partial<ExperimentConfig>, 'copyFiles' | 'protectedPaths' | 'verifierNetwork'> & {
   /** Host env var names forwarded to the verifier (EVAL.ts) only — never the agent sandbox. */
@@ -152,6 +181,7 @@ export const TASK_OPTIONS: Record<string, TaskOptions> = {
   'sanity-portable-text': PORTABLETEXT,
   'sanity-singletons': SINGLETONS,
   'sanity-draft-preview': DRAFTPREVIEW,
+  'sanity-content-releases': CONTENT_RELEASES,
 };
 
 export async function main(argv: string[], deps?: { runExperiment?: typeof runExperiment }): Promise<string> {
